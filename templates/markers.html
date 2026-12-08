@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Маркеры восстановления — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Маркеры восстановления</h1>
+<p class="page-subtitle">Утром 30 секунд: часы сна, пульс покоя, самочувствие 1–5.</p>
+
+<div class="card">
+    <h3>Ввести за день</h3>
+    <form method="post" action="{{ url_for('markers_add') }}">
+        {{ csrf_field() }}
+        <div class="form-row mb-2">
+            <div><label class="form-label">Дата</label><input class="form-control" type="date" name="date" value="{{ today }}"></div>
+            <div><label class="form-label">Сон (часы)</label><input class="form-control" type="number" step="0.1" name="sleep_hours" min="0" max="24" placeholder="7.5"></div>
+            <div><label class="form-label">Пульс покоя</label><input class="form-control" type="number" name="resting_pulse" min="30" max="150" placeholder="58"></div>
+            <div>
+                <label class="form-label">Самочувствие (1–5)</label>
+                <select class="form-select" name="wellbeing">
+                    <option value="">—</option>
+                    {% for i in [1,2,3,4,5] %}<option value="{{ i }}">{{ i }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Сохранить</button>
+    </form>
+</div>
+
+<div class="card">
+    <h3>Тренд</h3>
+    {% if chart %}
+    <figure class="chart-container">
+        <figcaption id="sleep-label">Сон, часы</figcaption>
+        <canvas id="sleepChart" role="img" aria-labelledby="sleep-label"></canvas>
+    </figure>
+    <figure class="chart-container">
+        <figcaption id="pulse-label">Пульс покоя, уд/мин</figcaption>
+        <canvas id="pulseChart" role="img" aria-labelledby="pulse-label"></canvas>
+    </figure>
+    <figure class="chart-container">
+        <figcaption id="wellbeing-label">Самочувствие, 1–5</figcaption>
+        <canvas id="wellbeingChart" role="img" aria-labelledby="wellbeing-label"></canvas>
+    </figure>
+    {% else %}
+    <p class="muted">Данных пока нет — введите маркеры за сегодня.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h3 id="markers-history">История</h3>
+    {% if markers %}
+    <div class="table-responsive" tabindex="0" role="region" aria-labelledby="markers-history">
+    <table class="table">
+        <thead><tr><th>Дата</th><th>Сон</th><th>Пульс покоя</th><th>Самочувствие</th><th></th></tr></thead>
+        <tbody>
+            {% for m in markers %}
+            <tr>
+                <td>{{ m['date'] }}</td>
+                <td>{{ m['sleep_hours'] if m['sleep_hours'] is not none else '—' }}</td>
+                <td>{{ m['resting_pulse'] if m['resting_pulse'] is not none else '—' }}</td>
+                <td>{{ m['wellbeing'] if m['wellbeing'] is not none else '—' }}</td>
+                <td>
+                    <form method="post" action="{{ url_for('markers_delete', marker_id=m['id']) }}">
+                        {{ csrf_field() }}
+                        <button class="btn btn-sm btn-danger" type="submit">Удалить</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="muted">Записей пока нет.</p>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    {% if chart %}
+    var labels = {{ chart|map(attribute='date')|list|tojson }}.map(function (day) { return day.slice(8, 10) + '.' + day.slice(5, 7); });
+    var palette = getComputedStyle(document.body);
+    drawLineChart('wellbeingChart', labels, [{
+        color: palette.getPropertyValue('--info').trim(),
+        data: {{ chart|map(attribute='wellbeing')|list|tojson }}
+    }]);
+    drawLineChart('pulseChart', labels, [{
+        color: palette.getPropertyValue('--warn').trim(),
+        data: {{ chart|map(attribute='resting_pulse')|list|tojson }}
+    }]);
+    drawLineChart('sleepChart', labels, [{
+        color: palette.getPropertyValue('--good').trim(),
+        data: {{ chart|map(attribute='sleep_hours')|list|tojson }}
+    }]);
+    {% endif %}
+})();
+</script>
+{% endblock %}

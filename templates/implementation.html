@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}План внедрения — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">План внедрения</h1>
+<p class="page-subtitle">Текущая фаза с чек-листами задач. Переход — по критериям, а не по настроению.</p>
+
+<div class="card">
+    <h3>Текущая фаза</h3>
+    <form method="post" action="{{ url_for('implementation_phase') }}" class="form-row mb-2" style="max-width:480px;">
+        {{ csrf_field() }}
+        <select class="form-select" name="phase">
+            {% for p in phases %}
+            <option value="{{ p['phase'] }}" {{ 'selected' if p['phase'] == current_phase }}>{{ p['title'] }}</option>
+            {% endfor %}
+        </select>
+        <button class="btn btn-primary" type="submit">Переключить фазу</button>
+    </form>
+</div>
+
+{% for p in phases %}
+<div class="card" style="{{ 'border:1px solid var(--accent);' if p['phase'] == current_phase else '' }}">
+    <div class="flex-between">
+        <h3>{{ p['title'] }}</h3>
+        {% if p['phase'] == current_phase %}<span class="badge badge-ok">текущая</span>{% endif %}
+    </div>
+    {% for key, text in p['tasks'] %}
+    <form method="post" action="{{ url_for('implementation_task') }}" class="flex-between" style="padding:4px 0;">
+        {{ csrf_field() }}
+        <label class="flex">
+            <input type="checkbox" name="done" {{ 'checked' if progress.get(key, 0) }}>
+            {{ text }}
+        </label>
+        <input type="hidden" name="task_key" value="{{ key }}">
+        <button class="btn btn-sm btn-ghost" type="submit">Сохранить</button>
+    </form>
+    {% endfor %}
+    <p class="small muted mt-2">{{ p['criterion'] }}</p>
+</div>
+{% endfor %}
+{% endblock %}

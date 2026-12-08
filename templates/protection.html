@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Защитный контур — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Защитный контур</h1>
+<p class="page-subtitle">Твой риск в переборе, а не в недоборе. Потолок нагрузки обязателен так же, как минимум.</p>
+
+<!-- Одна общая форма сохранения; элементы связываются через атрибут form. -->
+<form id="saveForm" method="post" action="{{ url_for('protection_save') }}">{{ csrf_field() }}</form>
+
+<div class="card">
+    <h3>Основные настройки</h3>
+    <div class="form-row mb-2">
+        <div><label class="form-label">Потолок нагрузки в неделю</label><input class="form-control" form="saveForm" name="weekly_load_ceiling" value="{{ settings['weekly_load_ceiling'] }}" placeholder="например, 6 блоков"></div>
+        <div><label class="form-label">Сон, минимум (часов)</label><input class="form-control" form="saveForm" type="number" name="sleep_min" value="{{ settings['sleep_min'] }}"></div>
+        <div><label class="form-label">Сон, максимум (часов)</label><input class="form-control" form="saveForm" type="number" name="sleep_max" value="{{ settings['sleep_max'] }}"></div>
+    </div>
+    <div class="form-row mb-2">
+        <div><label class="form-label">Полностью свободный день</label><input class="form-control" form="saveForm" name="free_day" value="{{ settings['free_day'] }}" placeholder="Воскресенье"></div>
+        <div><label class="form-label">Разгрузочная неделя</label><input class="form-control" form="saveForm" name="deload_week" value="{{ settings['deload_week'] }}" placeholder="Раз в 4–6 недель"></div>
+    </div>
+    <div class="form-row mb-2">
+        <div><label class="form-label">Внешний контролёр (тренер / врач с правом вето)</label><input class="form-control" form="saveForm" name="external_controller" value="{{ settings['external_controller'] }}"></div>
+        <div><label class="form-label">План Б (если цель недоступна)</label><input class="form-control" form="saveForm" name="plan_b" value="{{ settings['plan_b'] }}"></div>
+    </div>
+</div>
+
+<div class="card">
+    <h3>Стоп-маркеры (→ нагрузка вниз на 3–7 дней)</h3>
+    {% for m in markers %}
+    <div class="flex-between" style="padding:4px 0;">
+        <label class="flex">
+            <input type="checkbox" form="saveForm" name="marker_{{ m['id'] }}" {{ 'checked' if m['active'] }}>
+            {{ m['text'] }}
+        </label>
+        <form method="post" action="{{ url_for('protection_marker_delete', marker_id=m['id']) }}">
+            {{ csrf_field() }}
+            <button class="btn btn-sm btn-danger" type="submit">Удалить</button>
+        </form>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="card">
+    <h3>Добавить стоп-маркер</h3>
+    <form method="post" action="{{ url_for('protection_marker_add') }}">
+        {{ csrf_field() }}
+        <div class="form-row mb-2">
+            <div><input class="form-control" name="text" placeholder="Новый стоп-маркер" required></div>
+            <button class="btn btn-ghost" type="submit">Добавить маркер</button>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <h3>Тест на навязчивость (раз в месяц)</h3>
+    {% for o in obs %}
+    <label class="flex" style="padding:4px 0;">
+        <input type="checkbox" form="saveForm" name="obs_{{ loop.index0 }}" {{ 'checked' if o['a'] }}>
+        {{ o['q'] }}
+    </label>
+    {% endfor %}
+    <p class="small mt-2">
+        Признаков отмечено: <strong>{{ obs_count }}</strong>.
+        {% if obs_count >= 3 %}
+        <span class="badge badge-bad">Три и больше — строго соблюдайте пункты 1–7 и обсудите нагрузку с тренером.</span>
+        {% else %}
+        <span class="badge badge-ok">В норме.</span>
+        {% endif %}
+    </p>
+</div>
+
+<div class="mb-3">
+    <button class="btn btn-primary" type="submit" form="saveForm">Сохранить защитный контур</button>
+</div>
+{% endblock %}

@@ -1,0 +1,12 @@
+# Личные данные журнала: внутри data.db лежит секретная ссылка Google Calendar.
+data.db
+*.db
+*.db-journal
+
+# Окружение и кеши Python.
+.venv/
+__pycache__/
+*.pyc
+
+# Служебные файлы macOS.
+.DS_Store

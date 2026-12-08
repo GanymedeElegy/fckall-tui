@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Импорт / экспорт — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Импорт / экспорт Excel</h1>
+<p class="page-subtitle">Выгрузка данных журнала в .xlsx и загрузка из шаблона.</p>
+
+<div class="card">
+    <h3>Экспорт</h3>
+    <p class="small muted mb-2">Выгружает цели, привычки, трекер, маркеры восстановления, обзоры, свои блоки, планы «если — то», энергию, карточки и отчёты в один файл .xlsx. Адрес подписки и события Google Calendar не экспортируются.</p>
+    <a class="btn btn-primary" href="{{ url_for('export_xlsx') }}">Скачать данные журнала (.xlsx)</a>
+</div>
+
+<div class="card">
+    <h3>Шаблон для заполнения</h3>
+    <p class="small muted mb-2">Скачайте пустой шаблон, заполните листы «Цели», «Трекер», «Маркеры», «Обзоры» и загрузите обратно.</p>
+    <a class="btn btn-ghost" href="{{ url_for('template_xlsx') }}">Скачать шаблон</a>
+</div>
+
+<div class="card">
+    <h3>Импорт</h3>
+    <p class="small muted mb-2">Импортируются листы: Цели, Трекер (привычки создаются автоматически), Маркеры, Обзоры. Существующие записи обновляются по ключам (дата + привычка, дата, неделя).</p>
+    <form method="post" action="{{ url_for('import_xlsx') }}" enctype="multipart/form-data">
+        {{ csrf_field() }}
+        <div class="form-row mb-2" style="max-width:480px;">
+            <div><input class="form-control" type="file" name="file" accept=".xlsx" required></div>
+        </div>
+        <button class="btn btn-primary" type="submit">Загрузить и импортировать</button>
+    </form>
+</div>
+{% endblock %}

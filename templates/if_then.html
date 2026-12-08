@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Планы «если — то» — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Планы «если — то»</h1>
+<p class="page-subtitle">«После кофе сажусь за код». «Если [препятствие], то [действие]». Один триггер на привычку.</p>
+
+<div class="card">
+    <h3>Новый план</h3>
+    <form method="post" action="{{ url_for('if_then_add') }}">
+        {{ csrf_field() }}
+        <div class="form-row mb-2">
+            <div><label class="form-label">Если (условие / триггер) *</label><input class="form-control" name="condition" required placeholder="После кофе"></div>
+            <div><label class="form-label">То (действие) *</label><input class="form-control" name="action" required placeholder="Сажусь за код"></div>
+            <div>
+                <label class="form-label">Привязка к привычке</label>
+                <select class="form-select" name="habit_id">
+                    <option value="">— нет —</option>
+                    {% for h in habits %}<option value="{{ h['id'] }}">{{ h['name'] }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Добавить план</button>
+    </form>
+</div>
+
+<div class="card">
+    <h3>Список планов</h3>
+    {% if plans %}
+    <table class="table">
+        <thead><tr><th>Если</th><th>То</th><th>Привычка</th><th></th></tr></thead>
+        <tbody>
+            {% for p in plans %}
+            <tr>
+                <td>{{ p['condition'] }}</td>
+                <td>{{ p['action'] }}</td>
+                <td>{{ p['habit_name'] or '—' }}</td>
+                <td>
+                    <form method="post" action="{{ url_for('if_then_delete', plan_id=p['id']) }}">
+                        {{ csrf_field() }}
+                        <button class="btn btn-sm btn-danger" type="submit">Удалить</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="muted">Планов пока нет.</p>
+    {% endif %}
+</div>
+{% endblock %}

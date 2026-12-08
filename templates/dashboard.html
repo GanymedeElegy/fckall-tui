@@ -1,0 +1,179 @@
+{% extends 'base.html' %}
+{% from '_skip_reminder.html' import show_minimum %}
+{% block title %}Сегодня — Супер-дисциплина{% endblock %}
+{% block content %}
+<header class="day-hero">
+    <div class="hero-copy">
+        <time class="eyebrow" datetime="{{ day_key }}">{{ date_label }}</time>
+        <h1>Сегодня</h1>
+        <p>Проверьте расписание, выберите первое действие и отметьте выполненный минимум.</p>
+        <div class="flex wrap">
+            <a class="btn btn-primary" href="{{ url_for('tracker') }}">К отметкам <span aria-hidden="true">↗</span></a>
+            <a class="btn btn-ghost" href="{{ url_for('guide', _anchor='quick-start') }}">Как начать</a>
+        </div>
+    </div>
+    <div class="hero-phase">
+        <span class="eyebrow">План внедрения</span>
+        <strong>{{ phase.title }}</strong>
+        <a href="{{ url_for('implementation') }}">Чек-лист фазы <span aria-hidden="true">↗</span></a>
+    </div>
+</header>
+
+{% if reminders or criteria.signals %}
+<div class="day-alerts">
+    {% if reminders %}
+    <section class="card day-alert" aria-labelledby="minimum-heading">
+        <div class="flex-between wrap section-heading">
+            <h2 id="minimum-heading">Минимум после пропуска</h2>
+            <a href="{{ url_for('skip_protocol') }}">К протоколу ↗</a>
+        </div>
+        {% for reminder in reminders.values() %}
+            {% if reminder.name %}<strong>{{ reminder.name }}</strong>{% endif %}
+            {{ show_minimum(reminder) }}
+        {% endfor %}
+    </section>
+    {% endif %}
+    {% if criteria.signals %}
+    <section class="card day-alert" aria-labelledby="signals-heading">
+        <div class="flex-between wrap section-heading">
+            <h2 id="signals-heading">Проверьте нагрузку</h2>
+            <a href="{{ url_for('protection') }}">Защитный контур ↗</a>
+        </div>
+        <ul class="mb-2">{% for signal in criteria.signals %}<li>{{ signal }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+</div>
+{% endif %}
+
+{% if starter_steps %}
+<nav class="card starter-card" aria-label="Первые действия">
+    <div class="section-heading"><h2>Настройте первый день</h2></div>
+    <ol class="starter-steps">
+        {% for title, hint, link, done in starter_steps %}
+        <li{% if done %} class="step-done"{% endif %}>
+            <a href="{{ link }}">{{ title }}</a>
+            <span>{{ 'Готово' if done else hint }}</span>
+        </li>
+        {% endfor %}
+    </ol>
+</nav>
+{% endif %}
+
+<section class="week-pulse" aria-labelledby="criteria-heading">
+    <div class="flex-between wrap section-heading">
+        <div><p class="eyebrow">{{ week_range }}</p><h2 id="criteria-heading">Итоги недели</h2></div>
+        <a href="{{ url_for('weekly_review', week=week_start) }}">Недельный обзор <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="metric-grid day-metrics">
+        <div class="metric{{ (' ok' if criteria.percent_ok else ' bad') if criteria.total else '' }}">
+            <div class="label">Выполнение</div>
+            <div class="value">{{ ('%g'|format(criteria.percent)|replace('.', ',') ~ '%') if criteria.total else '—' }}</div>
+            <div class="label">{% if criteria.total %}{{ criteria.done }} ✔ из {{ criteria.total }} отметок{% else %}Пока нет отметок{% endif %} · цель ≥ 80%</div>
+            {% if criteria.total %}<progress value="{{ criteria.done }}" max="{{ criteria.total }}" aria-label="Выполнено {{ criteria.done }} из {{ criteria.total }} отметок"></progress>{% endif %}
+        </div>
+        <div class="metric{{ (' ok' if criteria.max_miss <= 1 else ' bad') if criteria.max_miss is not none else '' }}">
+            <div class="label">Серия пропусков</div>
+            <div class="value">{{ criteria.max_miss if criteria.max_miss is not none else '—' }}</div>
+            <div class="label">Максимум по одной привычке · цель ≤ 1</div>
+        </div>
+        <div class="metric{{ (' bad' if criteria.max_return > 24 else ' ok' if not criteria.return_pending else '') if criteria.max_return is not none else '' }}">
+            <div class="label">Самый долгий возврат</div>
+            <div class="value">{% if criteria.max_return is not none %}{{ '≈' if criteria.return_estimated else '' }}{{ '%g'|format(criteria.max_return|round(2))|replace('.', ',') }} ч{% else %}—{% endif %}</div>
+            <div class="label">Цель ≤ 24 ч{% if criteria.return_pending %} · без возврата: {{ criteria.return_pending }}{% elif criteria.total and criteria.max_miss == 0 %} · не требовался{% endif %}</div>
+        </div>
+        <div class="metric{{ ' bad' if criteria.signals else '' }}">
+            <div class="label">Стоп-сигналы сейчас</div>
+            <div class="value">{{ criteria.signals|length if fresh_marker else '—' }}</div>
+            <div class="label">{{ 'По сну и пульсу · цель 0' if fresh_marker else 'Нет свежих данных сна или пульса' }}</div>
+        </div>
+    </div>
+    <p class="small muted week-note">Пустые клетки не участвуют в расчёте. Знак «≈» — оценка по датам, когда точное время неизвестно.</p>
+</section>
+
+<div class="day-layout">
+    <section class="card day-agenda" aria-labelledby="agenda-heading">
+        <div class="flex-between wrap section-heading">
+            <h2 id="agenda-heading">Расписание дня</h2>
+            <a href="{{ url_for('calendar') }}">Вся неделя <span aria-hidden="true">↗</span></a>
+        </div>
+        <div data-schedule-url="{{ url_for('schedule_fragment', view='today') }}" data-journal-day="{{ day_key }}">
+            {% include '_agenda_today.html' %}
+        </div>
+    </section>
+
+    <section class="card day-routine" aria-labelledby="routine-heading">
+        <div class="flex-between wrap section-heading">
+            <h2 id="routine-heading">Отметки дня</h2>
+            <a href="{{ url_for('tracker') }}">Трекер ↗</a>
+        </div>
+        {% if habits %}
+        <dl class="habit-totals">
+            <div><dt>Выполнено</dt><dd class="tone-good">{{ habit_done }}</dd></div>
+            <div><dt>Пропущено</dt><dd>{{ habit_missed }}</dd></div>
+            <div><dt>Нет отметки</dt><dd>{{ habit_open }}</dd></div>
+        </dl>
+        <ul class="routine-list">
+            {% for h in habits %}
+            <li><span>{{ h.name }}</span>
+                <span class="badge {{ 'badge-ok' if h.mark == 1 else 'badge-bad' if h.mark == 0 else 'badge-info' }}">
+                    {{ '✔' if h.mark == 1 else '✘' if h.mark == 0 else '—' }}
+                    <span class="visually-hidden">{{ 'Выполнено' if h.mark == 1 else 'Пропуск' if h.mark == 0 else 'Без отметки' }}</span>
+                </span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="muted">Добавьте в трекер действие, которое хотите отмечать.</p>
+        {% endif %}
+        <div class="report-strip">
+            <span><strong>Отчёт дня</strong><small>{{ ('✔ Выполнено' if today_report.mark else '✘ Пропуск') if today_report else 'Ещё не записан' }}</small></span>
+            <a href="{{ url_for('report') }}">{{ 'Открыть' if today_report else 'Записать' }} ↗</a>
+        </div>
+    </section>
+</div>
+
+<div class="day-layout day-detail">
+    <section class="card" aria-labelledby="progress-heading">
+        <div class="flex-between wrap section-heading"><h2 id="progress-heading">Привычки за неделю</h2><a href="{{ url_for('weekly_review', week=week_start) }}">По целям ↗</a></div>
+        {% if stats %}
+        <ul class="habit-progress">
+            {% for s in stats if s.active or s.total %}
+            <li>
+                <strong>{{ s.name }}</strong>
+                {% if s.total %}
+                <progress value="{{ s.done }}" max="{{ s.total }}" aria-label="{{ s.name }}: {{ s.done }} из {{ s.total }}"></progress>
+                <span class="small muted">{{ s.done }} из {{ s.total }}</span>
+                {% else %}<span class="small muted">Нет отметок</span>{% endif %}
+            </li>
+            {% else %}<li class="muted">На этой неделе пока нет активных привычек или отметок.</li>{% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty-state">Прогресс появится после первых отметок в трекере.</p>
+        {% endif %}
+    </section>
+    <section class="card" aria-labelledby="recovery-heading">
+        <div class="flex-between wrap section-heading"><h2 id="recovery-heading">Восстановление</h2><a href="{{ url_for('markers') }}">Внести замер ↗</a></div>
+        {% if latest %}
+        <p class="small muted mb-2">Последняя запись: <time datetime="{{ latest.date }}">{{ latest.date[8:] }}.{{ latest.date[5:7] }}.{{ latest.date[:4] }}</time>{% if latest.date == day_key %} · сегодня{% endif %}</p>
+        <dl class="recovery-readings">
+            <div><dt>Сон</dt><dd>{{ (latest.sleep_hours|string|replace('.', ',') ~ ' ч') if latest.sleep_hours is not none else '—' }}</dd></div>
+            <div><dt>Пульс покоя</dt><dd>{{ (latest.resting_pulse ~ ' уд/мин') if latest.resting_pulse is not none else '—' }}</dd></div>
+            <div><dt>Самочувствие</dt><dd>{{ (latest.wellbeing ~ ' / 5') if latest.wellbeing is not none else '—' }}</dd></div>
+        </dl>
+        {% else %}
+        <p class="muted">Запишите часы сна, пульс покоя или самочувствие, чтобы отслеживать нагрузку.</p>
+        {% endif %}
+    </section>
+</div>
+
+{% if priorities %}
+<section class="card" aria-labelledby="priorities-heading">
+    <div class="flex-between wrap section-heading"><h2 id="priorities-heading">Приоритеты A <span class="small muted">{{ priorities|length }} из 2</span></h2><a href="{{ url_for('goals') }}">Цели ↗</a></div>
+    <ul class="priority-list">
+        {% for goal in priorities %}
+        <li><span class="badge badge-a">A</span><div><strong>{{ goal.goal }}</strong><div class="small muted">{{ ('Минимум: ' ~ goal.minimum) if goal.minimum else 'Минимум ещё не задан' }}</div></div></li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+{% endblock %}

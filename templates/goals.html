@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Цели — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Цели</h1>
+<p class="page-subtitle">
+    Активных целей ранга A: <strong>{{ active_a }}</strong> / 2 (максимум два).
+    Критерий цели: измерима, есть срок, зависит от твоих действий, определён процесс.
+</p>
+
+<div class="card">
+    <div class="flex-between">
+        <h3 class="mb-2">Новая цель</h3>
+        <button class="btn btn-sm btn-ghost" type="button" data-bs-toggle="collapse" data-bs-target="#addGoal">Показать / скрыть</button>
+    </div>
+    <div class="collapse show" id="addGoal">
+        <form method="post" action="{{ url_for('goals_add') }}">
+            {{ csrf_field() }}
+            <div class="form-row mb-2">
+                <div><label class="form-label">Цель *</label><input class="form-control" name="goal" required></div>
+                <div><label class="form-label">Срок</label><input class="form-control" name="deadline" placeholder="например 2026-12-31"></div>
+                <div><label class="form-label">Ранг</label>
+                    <select class="form-select" name="rank">
+                        {% for r in ranks %}<option value="{{ r }}">{{ rank_labels[r] }}</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="form-row mb-2">
+                <div><label class="form-label">Результат (измеримо)</label><input class="form-control" name="result"></div>
+                <div><label class="form-label">Чему служит</label><input class="form-control" name="serves"></div>
+            </div>
+            <div class="mb-2"><label class="form-label">Процесс (что / сколько / как часто)</label><textarea class="form-control" name="process" rows="2"></textarea></div>
+            <div class="form-row mb-2">
+                <div><label class="form-label">Норма</label><input class="form-control" name="norm"></div>
+                <div><label class="form-label">Минимум (худший день)</label><input class="form-control" name="minimum"></div>
+            </div>
+            <div class="form-row mb-2">
+                <div><label class="form-label">Триггер (когда / где / после чего)</label><input class="form-control" name="trigger"></div>
+                <div><label class="form-label">Метрика недели</label><input class="form-control" name="weekly_metric"></div>
+            </div>
+            <button class="btn btn-primary" type="submit">Добавить цель</button>
+        </form>
+    </div>
+</div>
+
+{% for g in goals %}
+<div class="card">
+    <div class="flex-between wrap">
+        <div class="flex">
+            <span class="badge badge-{{ g['rank'].lower() }}">{{ g['rank'] }}</span>
+            <strong>{{ g['goal'] }}</strong>
+            {% if not g['active'] %}<span class="badge badge-muted">пауза</span>{% endif %}
+        </div>
+        <div class="flex wrap">
+            <button class="btn btn-sm btn-ghost" type="button" data-bs-toggle="collapse" data-bs-target="#edit{{ g['id'] }}">Редактировать</button>
+            <form method="post" action="{{ url_for('goals_toggle', goal_id=g['id']) }}">
+                {{ csrf_field() }}
+                <button class="btn btn-sm btn-ghost" type="submit">{{ 'На паузу' if g['active'] else 'Активировать' }}</button>
+            </form>
+            <form method="post" action="{{ url_for('goals_delete', goal_id=g['id']) }}" data-confirm="Удалить цель «{{ g['goal'] }}»?">
+                {{ csrf_field() }}
+                <button class="btn btn-sm btn-danger" type="submit">Удалить</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="small muted mt-2">
+        {% if g['result'] %}<div><b>Результат:</b> {{ g['result'] }}</div>{% endif %}
+        {% if g['deadline'] %}<div><b>Срок:</b> {{ g['deadline'] }}</div>{% endif %}
+        {% if g['serves'] %}<div><b>Чему служит:</b> {{ g['serves'] }}</div>{% endif %}
+        {% if g['process'] %}<div><b>Процесс:</b> {{ g['process'] }}</div>{% endif %}
+        {% if g['norm'] %}<div><b>Норма:</b> {{ g['norm'] }}</div>{% endif %}
+        {% if g['minimum'] %}<div><b>Минимум:</b> {{ g['minimum'] }}</div>{% endif %}
+        {% if g['trigger'] %}<div><b>Триггер:</b> {{ g['trigger'] }}</div>{% endif %}
+        {% if g['weekly_metric'] %}<div><b>Метрика недели:</b> {{ g['weekly_metric'] }}</div>{% endif %}
+    </div>
+
+    <div class="collapse mt-2" id="edit{{ g['id'] }}">
+        <form method="post" action="{{ url_for('goals_edit', goal_id=g['id']) }}">
+            {{ csrf_field() }}
+            <div class="form-row mb-2">
+                <div><label class="form-label">Цель *</label><input class="form-control" name="goal" value="{{ g['goal'] }}" required></div>
+                <div><label class="form-label">Срок</label><input class="form-control" name="deadline" value="{{ g['deadline'] }}"></div>
+                <div><label class="form-label">Ранг</label>
+                    <select class="form-select" name="rank">
+                        {% for r in ranks %}<option value="{{ r }}" {{ 'selected' if g['rank'] == r }}>{{ rank_labels[r] }}</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="form-row mb-2">
+                <div><label class="form-label">Результат</label><input class="form-control" name="result" value="{{ g['result'] }}"></div>
+                <div><label class="form-label">Чему служит</label><input class="form-control" name="serves" value="{{ g['serves'] }}"></div>
+            </div>
+            <div class="mb-2"><label class="form-label">Процесс</label><textarea class="form-control" name="process" rows="2">{{ g['process'] }}</textarea></div>
+            <div class="form-row mb-2">
+                <div><label class="form-label">Норма</label><input class="form-control" name="norm" value="{{ g['norm'] }}"></div>
+                <div><label class="form-label">Минимум</label><input class="form-control" name="minimum" value="{{ g['minimum'] }}"></div>
+            </div>
+            <div class="form-row mb-2">
+                <div><label class="form-label">Триггер</label><input class="form-control" name="trigger" value="{{ g['trigger'] }}"></div>
+                <div><label class="form-label">Метрика недели</label><input class="form-control" name="weekly_metric" value="{{ g['weekly_metric'] }}"></div>
+            </div>
+            <button class="btn btn-primary" type="submit">Сохранить</button>
+        </form>
+    </div>
+</div>
+{% else %}
+<div class="card">
+    <p class="muted mb-2">Целей пока нет. Добавьте первую цель (например, IT, спорт, язык).</p>
+</div>
+{% endfor %}
+{% endblock %}

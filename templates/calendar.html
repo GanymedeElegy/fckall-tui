@@ -1,0 +1,116 @@
+{% extends 'base.html' %}
+{% block title %}Календарь — Супер-дисциплина{% endblock %}
+{% macro week_field() %}<input type="hidden" name="week" value="{{ week_start }}">{% endmacro %}
+{% macro google_fields() %}
+    {{ week_field() }}{{ csrf_field() }}
+{% endmacro %}
+{% macro block_fields(b=none) %}
+    {% set prefix = 'block-' ~ (b.id if b else 'new') ~ '-' %}
+    {{ week_field() }}
+    <div class="form-row mb-2">
+        <div><label class="form-label" for="{{ prefix }}title">Название</label><input id="{{ prefix }}title" class="form-control" name="title" value="{{ b.title if b else '' }}" required></div>
+        <div><label class="form-label" for="{{ prefix }}weekday">День недели</label>
+            <select id="{{ prefix }}weekday" class="form-select" name="weekday">
+                {% for w in weekdays %}<option value="{{ loop.index0 }}" {{ 'selected' if (b and b.weekday == loop.index0) or (not b and schedule.days[loop.index0].today) }}>{{ w }}</option>{% endfor %}
+            </select>
+        </div>
+        <div><label class="form-label" for="{{ prefix }}time">Время</label><input id="{{ prefix }}time" class="form-control" type="time" name="time" value="{{ b.time if b else '09:00' }}" required></div>
+        <div><label class="form-label" for="{{ prefix }}duration">Длительность, мин</label><input id="{{ prefix }}duration" class="form-control" type="number" name="duration" value="{{ b.duration if b else 60 }}" min="5" max="1440" required></div>
+    </div>
+    <div class="form-row mb-2">
+        <div><label class="form-label" for="{{ prefix }}place">Место</label><input id="{{ prefix }}place" class="form-control" name="place" value="{{ b.place if b else '' }}"></div>
+        <div><label class="form-label" for="{{ prefix }}priority">Приоритет</label>
+            <select id="{{ prefix }}priority" class="form-select" name="priority">
+                {% for p in ranks %}<option value="{{ p }}" {{ 'selected' if p == (b.priority if b else 'B') }}>{{ rank_labels[p] }}</option>{% endfor %}
+            </select>
+        </div>
+        <div><label class="form-label" for="{{ prefix }}goal">Связанная цель</label>
+            <select id="{{ prefix }}goal" class="form-select" name="goal_id">
+                <option value="">Без цели</option>
+                {% for g in goals %}<option value="{{ g.id }}" {{ 'selected' if b and b.goal_id == g.id }}>{{ g.goal }}</option>{% endfor %}
+            </select>
+        </div>
+    </div>
+{% endmacro %}
+
+{% block content %}
+<header class="page-intro">
+    <p class="eyebrow">Планирование / Расписание</p>
+    <div class="flex-between wrap">
+        <div><h1 class="page-title">Календарь</h1><p class="page-subtitle">Свои еженедельные блоки и события Google в одном расписании. Время — по настройкам Mac.</p></div>
+        <a class="btn btn-primary" href="#local-blocks">Добавить свой блок</a>
+    </div>
+</header>
+
+<section class="card calendar-connection" aria-labelledby="google-calendar">
+    <div class="flex-between wrap section-heading">
+        <div class="flex">
+            <span class="calendar-monogram" aria-hidden="true">G</span>
+            <div><h2 id="google-calendar">Google Calendar</h2><span class="small muted">Один календарь · только просмотр</span></div>
+        </div>
+        {% if schedule.google %}
+        <div class="flex wrap">
+            <form method="post" action="{{ url_for('calendar_google', action='refresh') }}">{{ google_fields() }}<button class="btn btn-ghost" type="submit">Обновить сейчас</button></form>
+            <form method="post" action="{{ url_for('calendar_google', action='disconnect') }}" data-confirm="Отключить Google Calendar и удалить сохранённые события? Свои блоки останутся.">{{ google_fields() }}<button class="btn btn-ghost" type="submit">Отключить</button></form>
+        </div>
+        {% else %}<span class="badge badge-info">Не подключён</span>{% endif %}
+    </div>
+    <p class="small muted mb-2">Обновление по сети примерно каждые {{ refresh_minutes }} мин, пока запущен журнал. Без сети доступен последний снимок.</p>
+    <details class="connection-help"{% if not schedule.google %} open{% endif %}>
+        <summary>{{ 'Заменить календарь' if schedule.google else 'Как подключить' }}</summary>
+        <p class="small muted">В веб-версии Google Calendar откройте «Настройки» → «Настройки моих календарей» → выберите календарь → «Интеграция календаря». Скопируйте <strong>секретный адрес в формате iCal</strong>. Для уже публичного календаря можно использовать его публичный адрес iCal. <a href="{{ url_for('guide', _anchor='guide-google') }}">Подробнее в методичке ↗</a></p>
+        <form method="post" action="{{ url_for('calendar_google', action='connect') }}">
+            {{ google_fields() }}
+            <label class="form-label" for="google-feed-url">Адрес iCal</label>
+            <div class="connection-form">
+                <input class="form-control" id="google-feed-url" name="feed_url" type="password" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2048" required aria-describedby="google-feed-hint">
+                <button class="btn btn-primary" type="submit">{{ 'Заменить' if schedule.google else 'Подключить' }}</button>
+            </div>
+            <p id="google-feed-hint" class="small muted">Адрес оканчивается на <code>/basic.ics</code>. Он хранится только в локальной базе и не выгружается в Excel.</p>
+        </form>
+    </details>
+</section>
+
+<section class="card calendar-week" aria-labelledby="calendar-week-heading">
+    <div class="flex-between wrap section-heading">
+        <div><p class="eyebrow">Неделя</p><h2 id="calendar-week-heading">{{ week_range }}</h2></div>
+        <nav class="flex wrap" aria-label="Выбор недели">
+            <a class="btn btn-ghost" href="{{ url_for('calendar', week=previous_week, _anchor='calendar-week-heading') }}" aria-label="Предыдущая неделя">←</a>
+            {% if not current_week %}<a class="btn btn-ghost" href="{{ url_for('calendar', _anchor='calendar-week-heading') }}">Текущая</a>{% endif %}
+            <a class="btn btn-ghost" href="{{ url_for('calendar', week=next_week, _anchor='calendar-week-heading') }}" aria-label="Следующая неделя">→</a>
+        </nav>
+    </div>
+    <p class="small muted mb-2">Метка «Пересечение» означает, что свой блок совпал по времени с занятым интервалом Google. События на весь день и события со статусом «Свободен» в расчёт не входят.</p>
+    <div data-schedule-url="{{ url_for('schedule_fragment', view='week', week=week_start) }}">
+        {% include '_agenda_week.html' %}
+    </div>
+</section>
+
+<section class="card" aria-labelledby="local-blocks">
+    <div class="section-heading"><h2 id="local-blocks">Свои еженедельные блоки</h2></div>
+    <p class="muted">Блоки повторяются в выбранный день недели. Для A выбирайте окна высокой энергии.</p>
+    <form class="block-add" method="post" action="{{ url_for('calendar_add') }}">
+        {{ csrf_field() }}
+        {{ block_fields() }}
+        <button class="btn btn-primary" type="submit">Добавить блок</button>
+    </form>
+    {% if blocks %}
+    <div class="block-editors">
+        {% for b in blocks %}
+        <details class="block-editor">
+            <summary><span class="badge badge-{{ b.priority|lower }}" aria-label="Приоритет {{ b.priority }}">{{ b.priority }}</span> <strong>{{ b.title }}</strong> <span class="small muted">{{ weekdays_short[b.weekday] }} · {{ b.time }} · {{ b.duration }} мин</span></summary>
+            <form method="post" action="{{ url_for('calendar_edit', block_id=b.id) }}">
+                {{ csrf_field() }}
+                {{ block_fields(b) }}
+                <button class="btn btn-primary" type="submit">Сохранить</button>
+            </form>
+            <form method="post" action="{{ url_for('calendar_delete', block_id=b.id) }}" data-confirm="Удалить блок «{{ b.title }}»?">
+                {{ csrf_field() }}
+                {{ week_field() }}<button class="btn btn-danger btn-sm" type="submit">Удалить</button>
+            </form>
+        </details>
+        {% endfor %}
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

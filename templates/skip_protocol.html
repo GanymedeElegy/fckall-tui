@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% from "_skip_reminder.html" import show_minimum %}
+{% block title %}Протокол пропуска — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Протокол пропуска</h1>
+<p class="page-subtitle">Без размышлений и оценок: лог → заземление → минимум в ближайший слот (≤24 ч) → без компенсаций.</p>
+
+<div class="card">
+    <h3>Зафиксировать пропуск</h3>
+    <form method="post" action="{{ url_for('skip_protocol_add') }}">
+        {{ csrf_field() }}
+        <div class="form-row mb-2">
+            <div>
+                <label class="form-label">Привычка</label>
+                <select class="form-select" name="habit_id">
+                    <option value="">— нет —</option>
+                    {% for h in habits %}<option value="{{ h['id'] }}">{{ h['name'] }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="form-label">Дата</label>
+                <input class="form-control" type="date" name="date" value="{{ today }}">
+            </div>
+            <div>
+                <label class="form-label">Причина (факт, не оценка)</label>
+                <select class="form-select" name="reason">
+                    {% for r in skip_reasons %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Зафиксировать</button>
+    </form>
+</div>
+
+<div class="card">
+    <h3>Заземление</h3>
+    <p class="small muted">3–5 циклов дыхания: двойной вдох носом, длинный выдох ртом. Затем назвать вслух следующее физическое действие и выполнить его.</p>
+    <div class="form-row mb-2" style="max-width:360px;">
+        <div>
+            <label class="form-label" for="groundingCycles">Циклов (3–5)</label>
+            <input class="form-control" type="number" id="groundingCycles" value="5" min="3" max="5" required>
+        </div>
+    </div>
+    <button class="btn btn-primary" type="button" onclick="startGrounding()">Начать дыхание</button>
+    <div class="timer-big" id="groundingTimer">0:00</div>
+    <div id="groundingLabel" class="muted" role="status">Готовы начать?</div>
+</div>
+
+<div class="card">
+    <h3>Разбор двух пропусков подряд (таблица правок)</h3>
+    <table class="table">
+        <thead><tr><th>Причина</th><th>Правка</th></tr></thead>
+        <tbody>
+            {% for reason, correction in skip_corrections.items() %}
+            <tr><td>{{ reason }}</td><td>{{ correction }}</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <p class="small muted">Два пропуска подряд — разбор в тот же день, одна правка, 3–7 дней на минимуме, затем возврат к норме.</p>
+</div>
+
+<div class="card">
+    <h3>Журнал пропусков</h3>
+    {% if skips %}
+        {% for s in skips %}
+        <div class="card" style="background:var(--panel-2);">
+            <div class="flex-between wrap mb-2">
+                <div><strong>{{ s['date'] }}</strong> · {{ s['habit_name'] or 'без привычки' }}</div>
+                <span class="badge badge-bad">{{ s['reason'] }}</span>
+            </div>
+            {% if s['id'] in reminders %}
+                {{ show_minimum(reminders[s['id']]) }}
+            {% endif %}
+            <form method="post" action="{{ url_for('skip_protocol_update', skip_id=s['id']) }}">
+                {{ csrf_field() }}
+                <div class="form-row mb-2">
+                    <div class="flex wrap">
+                        <label class="flex"><input type="checkbox" name="grounding_done" {{ 'checked' if s['grounding_done'] }}> Заземление выполнено</label>
+                        <label class="flex"><input type="checkbox" name="minimum_done" {{ 'checked' if s['minimum_done'] }}> Минимум в ближайший слот</label>
+                    </div>
+                    <div>
+                        <label class="form-label">Правка</label>
+                        <select class="form-select" name="correction">
+                            <option value="">—</option>
+                            {% for reason, correction in skip_corrections.items() %}
+                            <option value="{{ correction }}" {{ 'selected' if s['correction'] == correction }}>{{ correction }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="flex">
+                    <button class="btn btn-sm btn-primary" type="submit">Сохранить</button>
+                </div>
+            </form>
+            <form method="post" action="{{ url_for('skip_protocol_delete', skip_id=s['id']) }}" class="mt-2">
+                {{ csrf_field() }}
+                <button class="btn btn-sm btn-danger" type="submit">Удалить запись</button>
+            </form>
+        </div>
+        {% endfor %}
+    {% else %}
+    <p class="muted">Пропусков пока нет.</p>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Настройки — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Настройки</h1>
+<p class="page-subtitle">Тема, время напоминаний, адресат отчёта.</p>
+
+<div class="card">
+    <form method="post" action="{{ url_for('settings_save') }}">
+        {{ csrf_field() }}
+        <div class="form-row mb-2">
+            <div>
+                <label class="form-label">Тема</label>
+                <select class="form-select" name="theme">
+                    <option value="dark" {{ 'selected' if s['theme'] == 'dark' }}>Тёмная</option>
+                    <option value="light" {{ 'selected' if s['theme'] == 'light' }}>Светлая</option>
+                </select>
+            </div>
+            <div>
+                <label class="form-label">Утреннее напоминание</label>
+                <input class="form-control" type="time" name="morning_reminder" value="{{ s['morning_reminder'] }}">
+            </div>
+            <div>
+                <label class="form-label">Вечернее напоминание</label>
+                <input class="form-control" type="time" name="evening_reminder" value="{{ s['evening_reminder'] }}">
+            </div>
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Адресат отчёта (тренер / знакомый / чат)</label>
+            <input class="form-control" name="report_recipient" value="{{ s['report_recipient'] }}" placeholder="например, тренер Иван">
+        </div>
+        <button class="btn btn-primary" type="submit">Сохранить настройки</button>
+    </form>
+</div>
+{% endblock %}

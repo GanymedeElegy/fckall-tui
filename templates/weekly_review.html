@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Недельный обзор — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Недельный обзор</h1>
+<p class="page-subtitle">20 минут в фиксированное время. Одна корректировка на следующую неделю.</p>
+
+<div class="flex-between mb-3 review-navigation">
+    <a class="btn btn-ghost" href="{{ url_for('weekly_review', week=prev_week) }}">← Предыдущая</a>
+    <strong>Неделя с {{ week_start }}</strong>
+    <a class="btn btn-ghost" href="{{ url_for('weekly_review', week=next_week) }}">Следующая →</a>
+</div>
+
+<div class="metric-grid mb-3">
+    <div class="metric {{ ('ok' if week_pct >= 80 else 'bad') if week_pct is not none else '' }}">
+        <div class="value">{{ '%.1f%%'|format(week_pct) if week_pct is not none else '—' }}</div>
+        <div class="label">% выполнения за неделю</div>
+    </div>
+    <div class="metric {{ ('ok' if max_miss <= 1 else 'bad') if max_miss is not none else '' }}">
+        <div class="value">{{ max_miss if max_miss is not none else '—' }}</div>
+        <div class="label">Максимум пропусков подряд</div>
+    </div>
+    <div class="metric {{ ('ok' if max_return <= 24 else 'bad') if max_return is not none and not pending else '' }}">
+        <div class="value">{% if max_return is not none %}{{ '≈' if estimated else '' }}{{ '%g'|format(max_return|round(2)) }} ч{% else %}—{% endif %}</div>
+        <div class="label">Максимальное время возврата{% if pending %} · Без возврата: {{ pending }}{% endif %}</div>
+    </div>
+</div>
+
+<section class="card" aria-labelledby="goal-results">
+    <h2 id="goal-results">Выполнение по целям</h2>
+    {% if goal_totals %}
+    <ul class="habit-progress">
+        {% for goal in goal_totals %}
+        <li>
+            <strong>{{ goal.name }}</strong>
+            {% if goal.total %}
+            <progress value="{{ goal.done }}" max="{{ goal.total }}" aria-label="{{ goal.name }}: {{ goal.done }} из {{ goal.total }}"></progress>
+            <span class="small muted">{{ '%.0f'|format(100 * goal.done / goal.total) }}% · {{ goal.done }} из {{ goal.total }}</span>
+            {% else %}<span class="small muted">Нет отметок по связанным привычкам</span>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}<p class="muted">Добавьте цель и свяжите её с привычкой в трекере.</p>{% endif %}
+</section>
+
+<div class="card">
+    <h3>Причины пропусков (✘)</h3>
+    {% if reasons %}
+    <table class="table">
+        <thead><tr><th>Причина</th><th>Количество</th></tr></thead>
+        <tbody>
+            {% for r in reasons %}
+            <tr><td>{{ r['reason'] }}</td><td>{{ r['count'] }}</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="muted">Пропусков с причиной за неделю нет.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h3 id="weekly-markers">Маркеры восстановления за неделю</h3>
+    {% if markers %}
+    <p class="small muted">Разница между первым и последним замером недели:</p>
+    <ul class="habit-progress mb-3">
+        {% for trend in trends %}
+        <li><strong>{{ trend.label }}</strong>
+            <span class="small muted">{% if trend.change is not none %}{{ trend.change }} {{ trend.unit }}{% elif trend.count %}Один замер{% else %}Нет замеров{% endif %}</span>
+        </li>
+        {% endfor %}
+    </ul>
+    <div class="table-responsive" tabindex="0" role="region" aria-labelledby="weekly-markers">
+    <table class="table">
+        <thead><tr><th>Дата</th><th>Сон</th><th>Пульс покоя</th><th>Самочувствие</th></tr></thead>
+        <tbody>
+            {% for m in markers %}
+            <tr>
+                <td>{{ m['date'] }}</td>
+                <td>{{ m['sleep_hours'] if m['sleep_hours'] is not none else '—' }}</td>
+                <td>{{ m['resting_pulse'] if m['resting_pulse'] is not none else '—' }}</td>
+                <td>{{ m['wellbeing'] if m['wellbeing'] is not none else '—' }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="muted">Маркеров за неделю нет.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h3>Одна корректировка на следующую неделю</h3>
+    <form method="post" action="{{ url_for('weekly_review_save') }}">
+        {{ csrf_field() }}
+        <input type="hidden" name="week_start" value="{{ week_start }}">
+        <div class="mb-2">
+            <textarea class="form-control" name="correction" rows="2" placeholder="Например: сдвинуть блок A на 30 минут раньше">{{ review['correction'] if review else '' }}</textarea>
+        </div>
+        <button class="btn btn-primary" type="submit">Сохранить корректировку</button>
+    </form>
+</div>
+{% endblock %}

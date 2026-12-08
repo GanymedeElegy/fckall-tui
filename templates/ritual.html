@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Стартовый ритуал — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Стартовый ритуал</h1>
+<p class="page-subtitle">Три физических действия, затем 2 минуты механики. Первые 2 минуты решений нет — только механика.</p>
+
+<div class="card">
+    <h3>Добавить шаг</h3>
+    <form method="post" action="{{ url_for('ritual_add') }}">
+        {{ csrf_field() }}
+        <div class="form-row mb-2">
+            <div>
+                <label class="form-label">Блок</label>
+                <select class="form-select" name="block">
+                    <option value="IT">IT</option>
+                    <option value="Спорт">Спорт</option>
+                    <option value="Язык">Язык</option>
+                </select>
+            </div>
+            <div>
+                <label class="form-label">Тип шага</label>
+                <select class="form-select" name="step_type">
+                    <option value="physical">Физическое действие</option>
+                    <option value="mechanics">2 минуты механики</option>
+                </select>
+            </div>
+            <div><label class="form-label">Текст шага *</label><input class="form-control" name="text" required></div>
+        </div>
+        <button class="btn btn-primary" type="submit">Добавить шаг</button>
+    </form>
+</div>
+
+{% for block, steps in grouped.items() %}
+<div class="card">
+    <h3>Блок: {{ block }}</h3>
+    <ol class="mb-2" style="padding-left:20px;">
+        {% for s in steps %}
+        <li class="flex-between" style="padding:4px 0;">
+            <span>
+                {{ s['text'] }}
+                {% if s['step_type'] == 'mechanics' %}<span class="badge badge-muted">механика</span>{% endif %}
+            </span>
+            <form method="post" action="{{ url_for('ritual_delete', step_id=s['id']) }}">
+                {{ csrf_field() }}
+                <button class="btn btn-sm btn-danger" type="submit">Удалить</button>
+            </form>
+        </li>
+        {% endfor %}
+    </ol>
+</div>
+{% else %}
+<div class="card"><p class="muted">Ритуал пока пуст.</p></div>
+{% endfor %}
+{% endblock %}

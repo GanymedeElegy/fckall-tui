@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Anki / вспоминание — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Anki / вспоминание</h1>
+<p class="page-subtitle">Карточки Q&A, интервальное повторение (SM-2). 10–15 минут в день. Сначала отвечайте по памяти, потом сверяйтесь.</p>
+
+<div class="card">
+    <h3>Новая карточка</h3>
+    <form method="post" action="{{ url_for('anki_add') }}">
+        {{ csrf_field() }}
+        <div class="form-row mb-2">
+            <div><label class="form-label">Вопрос *</label><input class="form-control" name="question" required></div>
+            <div><label class="form-label">Ответ *</label><input class="form-control" name="answer" required></div>
+        </div>
+        <button class="btn btn-primary" type="submit">Добавить карточку</button>
+    </form>
+</div>
+
+<div class="card">
+    <h3>Повторение ({{ due_count }} к повторению)</h3>
+    {% if due %}
+        {% for c in due %}
+        <div class="card anki-card" data-card="{{ c['id'] }}" style="background:var(--panel-2);">
+            <strong>{{ c['question'] }}</strong>
+            <div class="mt-2">
+                <button class="btn btn-sm btn-ghost" type="button" onclick="showAnkiAnswer(this)">Показать ответ</button>
+            </div>
+            <div class="anki-answer mt-2" style="display:none;">
+                <p class="mb-2">{{ c['answer'] }}</p>
+                <div class="anki-rating flex wrap" style="display:none;">
+                    <button class="btn btn-sm btn-danger" onclick="rateCard({{ c['id'] }}, 0)">Снова (0)</button>
+                    <button class="btn btn-sm btn-ghost" onclick="rateCard({{ c['id'] }}, 3)">Трудно (3)</button>
+                    <button class="btn btn-sm btn-success" onclick="rateCard({{ c['id'] }}, 4)">Хорошо (4)</button>
+                    <button class="btn btn-sm btn-primary" onclick="rateCard({{ c['id'] }}, 5)">Легко (5)</button>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    {% else %}
+    <p class="muted">Карточек к повторению нет. Добавьте новые или подождите следующего интервала.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h3>Все карточки ({{ cards|length }})</h3>
+    {% if cards %}
+    <table class="table">
+        <thead><tr><th>Вопрос</th><th>Ответ</th><th>Интервал</th><th>Повторения</th><th>Пора</th><th></th></tr></thead>
+        <tbody>
+            {% for c in cards %}
+            <tr>
+                <td>{{ c['question'] }}</td>
+                <td>{{ c['answer'] }}</td>
+                <td>{{ c['interval_days'] }} дн.</td>
+                <td>{{ c['repetitions'] }}</td>
+                <td>{{ c['due_date'] or '—' }}</td>
+                <td>
+                    <form method="post" action="{{ url_for('anki_delete', card_id=c['id']) }}">
+                        {{ csrf_field() }}
+                        <button class="btn btn-sm btn-danger" type="submit">Удалить</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="muted">Карточек пока нет.</p>
+    {% endif %}
+</div>
+{% endblock %}

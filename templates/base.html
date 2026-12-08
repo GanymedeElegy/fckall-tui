@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{% block title %}Супер-дисциплина{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="{{ 'theme-light' if theme == 'light' else '' }}">
+<div id="reminderBanner" class="alert" style="display:none; margin:12px;"
+     data-morning="{{ get_setting('morning_reminder', '07:00') }}"
+     data-evening="{{ get_setting('evening_reminder', '21:00') }}">
+    Напоминание: сверьтесь с расписанием и отметками дня.
+</div>
+
+{% set essentials = [('dashboard', 'Сегодня'), ('calendar', 'Календарь'), ('tracker', 'Трекер привычек')] %}
+{% set sections = [
+    ('Настроить систему', [('goals', 'Цели'), ('if_then', 'Планы «если — то»'), ('implementation', 'План внедрения')]),
+    ('В течение дня', [('ritual', 'Стартовый ритуал'), ('anki', 'Карточки Anki'), ('report', 'Отчёт без оценки')]),
+    ('Восстановление и пропуски', [('markers', 'Маркеры восстановления'), ('energy', 'Энерго-аудит'),
+                                  ('skip_protocol', 'Протокол пропуска'), ('protection', 'Защитный контур')]),
+    ('Обзор и настройки', [('weekly_review', 'Недельный обзор'), ('import_export', 'Импорт / экспорт'), ('settings', 'Настройки')])
+] %}
+{% macro nav_link(endpoint, label) %}
+    <a class="nav-link{% if request.endpoint == endpoint %} active{% endif %}"
+       {% if request.endpoint == endpoint %}aria-current="page"{% endif %} href="{{ url_for(endpoint) }}">{{ label }}</a>
+{% endmacro %}
+<a class="skip-link" href="#main-content">К содержимому</a>
+<div class="app-shell">
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <a class="brand" href="{{ url_for('dashboard') }}">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="9"/><path d="M16 3v6m0 14v6M3 16h6m14 0h6"/><circle cx="16" cy="16" r="2" fill="currentColor"/></svg>
+                </span>
+                <span><strong>Супер-дисциплина</strong><small>Личный журнал</small></span>
+            </a>
+            <button class="btn btn-ghost nav-toggle" type="button" aria-controls="section-nav" aria-expanded="false" aria-label="Меню разделов">
+                <span aria-hidden="true">☰</span> Меню
+            </button>
+        </div>
+        <nav id="section-nav" aria-label="Разделы приложения">
+            <a class="nav-guide{% if request.endpoint == 'guide' %} active{% endif %}" href="{{ url_for('guide') }}"
+               {% if request.endpoint == 'guide' %}aria-current="page"{% endif %}>
+                <span><strong>Методичка</strong><small>С чего начать</small></span>
+                <span aria-hidden="true">↗</span>
+            </a>
+            <div class="nav-group">Основное</div>
+            <div class="nav-items">
+                {% for endpoint, label in essentials %}{{ nav_link(endpoint, label) }}{% endfor %}
+            </div>
+            {% for group, links in sections %}
+            <details class="nav-section" {% if request.endpoint in (links | map(attribute=0) | list) %}open{% endif %}>
+                <summary>{{ group }}</summary>
+                <div class="nav-items">
+                    {% for endpoint, label in links %}{{ nav_link(endpoint, label) }}{% endfor %}
+                </div>
+            </details>
+            {% endfor %}
+        </nav>
+        <p class="offline-label"><span aria-hidden="true"></span> Локальный журнал</p>
+    </aside>
+
+    <main class="main" id="main-content" tabindex="-1">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ category }}">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+        {% block content %}{% endblock %}
+    </main>
+</div>
+
+<script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

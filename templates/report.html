@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Отчёт без оценки — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Отчёт без оценки</h1>
+<p class="page-subtitle">Раз в день «✔/✘» тренеру, знакомому или в чат. Комментарии и оценки запрещены.</p>
+
+<div class="card">
+    <h3>Сегодняшний отчёт</h3>
+    <form method="post" action="{{ url_for('report_submit') }}">
+        {{ csrf_field() }}
+        <div class="form-row mb-2">
+            <div>
+                <label class="form-label">Дата</label>
+                <input class="form-control" type="date" name="date" value="{{ today }}">
+            </div>
+            <div>
+                <label class="form-label">Отметка</label>
+                <select class="form-select" name="mark">
+                    <option value="1">✔ Выполнено</option>
+                    <option value="0">✘ Не выполнено</option>
+                </select>
+            </div>
+            <div>
+                <label class="form-label">Адресат (тренер / знакомый / чат)</label>
+                <input class="form-control" name="recipient" value="{{ recipient }}" placeholder="например, тренер Иван">
+            </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Отправить (имитация)</button>
+    </form>
+</div>
+
+<div class="card">
+    <h3>Последние отчёты</h3>
+    {% if reports %}
+    <table class="table">
+        <thead><tr><th>Дата</th><th>Отметка</th><th>Адресат</th><th>Отправлено</th></tr></thead>
+        <tbody>
+            {% for r in reports %}
+            <tr>
+                <td>{{ r['date'] }}</td>
+                <td><span class="badge {{ 'badge-ok' if r['mark'] else 'badge-bad' }}">{{ '✔' if r['mark'] else '✘' }}</span></td>
+                <td>{{ r['recipient'] or '—' }}</td>
+                <td class="muted small">{{ r['sent_at'] or '—' }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="muted">Отчётов пока нет.</p>
+    {% endif %}
+</div>
+{% endblock %}

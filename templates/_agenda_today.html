@@ -1,0 +1,21 @@
+{% from '_agenda_items.html' import entries, google_status %}
+{% set day = schedule.days[0] %}
+<div class="agenda-totals">
+    <div><span>Свои блоки</span><strong>{{ day.local_count }}</strong><small>{{ day.local_duration }} по плану</small></div>
+    {% if schedule.google and schedule.google.covered %}
+    <div><span>События Google</span><strong>{{ day.google_count }}</strong><small>{{ day.busy_duration }} занято по часам</small></div>
+    <div class="{{ 'tone-warn' if day.conflicts else '' }}"><span>Пересечения</span><strong>{{ day.conflicts }}</strong><small>своих блоков с Google</small></div>
+    {% endif %}
+</div>
+{% if day.ongoing or day.next %}
+<div class="agenda-next">
+    {% if day.ongoing %}<div><span class="eyebrow">Идёт сейчас</span><strong>{{ day.ongoing | map(attribute='title') | join(' · ') }}</strong></div>{% endif %}
+    {% if day.next %}<div><span class="eyebrow">Далее в {{ day.next.label }}</span><strong>{{ day.next.title }}</strong></div>{% endif %}
+</div>
+{% endif %}
+{{ entries(day) }}
+{% if schedule.google %}
+    {{ google_status(schedule.google) }}
+{% else %}
+    <p class="sync-note"><a href="{{ url_for('calendar', _anchor='google-calendar') }}">Подключить Google Calendar ↗</a><span>Свои блоки работают и без подключения.</span></p>
+{% endif %}

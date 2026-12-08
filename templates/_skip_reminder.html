@@ -1,0 +1,14 @@
+{% macro show_minimum(reminder) -%}
+    <p class="small mb-1">
+        <strong>Минимум:</strong> {{ reminder.minimum or 'выберите самое короткое действие, которое можно выполнить' }}.
+        {% if reminder.expired %}
+            Срок истёк {{ reminder.deadline }}. Вернитесь к обычному плану без компенсации.
+        {% elif reminder.slot and not reminder.slot_passed %}
+            Ближайший блок: {{ reminder.slot }} — {{ reminder.slot_title }}.
+        {% elif reminder.slot %}
+            Блок «{{ reminder.slot_title }}» ({{ reminder.slot }}) уже прошёл. Выделите короткий слот до {{ reminder.deadline }}.
+        {% else %}
+            Подходящих блоков нет. Выделите короткий слот до {{ reminder.deadline }}.
+        {% endif %}
+    </p>
+{%- endmacro %}

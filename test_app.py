@@ -1,0 +1,350 @@
+import io
+import re
+import tempfile
+import unittest
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import openpyxl
+
+import models
+import testing
+from app import app
+
+
+class AppTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
+        self.addCleanup(directory.cleanup)
+        database = patch.object(models, 'DB_PATH', str(Path(directory.name) / 'test.db'))
+        database.start()
+        self.addCleanup(database.stop)
+        models.init_db()
+        self.client = testing.client()
+
+    def test_paused_goal_can_change_rank_but_cannot_become_third_active_a(self):
+        for name in ('Язык', 'Спорт'):
+            self.client.post('/goals/add', data={'goal': name, 'rank': 'A'})
+        paused = models.execute('INSERT INTO goals(goal, rank, active) VALUES (?, ?, 0)', ('Чтение', 'B'))
+        self.client.post(f'/goals/{paused}/edit', data={'goal': 'Чтение', 'rank': 'A'})
+        goal = models.query_one('SELECT rank, active FROM goals WHERE id=?', (paused,))
+        self.assertEqual(tuple(goal), ('A', 0))
+        self.client.post(f'/goals/{paused}/toggle')
+        active = models.query_one('SELECT active FROM goals WHERE id=?', (paused,))
+        self.assertEqual(active['active'], 0)
+
+    def test_invalid_goal_is_not_added(self):
+        response = self.client.post('/goals/add', data={'goal': '  ', 'rank': 'D'}, follow_redirects=True)
+        self.assertIn('alert-danger', response.get_data(as_text=True))
+        self.assertFalse(models.query('SELECT * FROM goals'))
+
+    def test_tracker_reopens_existing_mark(self):
+        habit = models.execute('INSERT INTO habits(name) VALUES (?)', ("L'étude",))
+        response = self.client.post('/tracker/mark', json={
+            'habit_id': habit, 'date': models.today_str(), 'mark': 0,
+            'reason': 'Не было времени: «урок»',
+        })
+        self.assertEqual(response.status_code, 200)
+        page = self.client.get('/tracker').get_data(as_text=True)
+        self.assertIn('data-reason="Не было времени: «урок»"', page)
+        self.assertNotIn('onclick="openMarkModal', page)
+        response = self.client.post('/tracker/mark', json={
+            'habit_id': 1000, 'date': models.today_str(), 'mark': 1,
+        })
+        self.assertEqual(response.status_code, 400)
+
+    def test_weekly_review_with_a_return_and_older_misses(self):
+        habit = models.execute("INSERT INTO habits(name) VALUES ('Привычка')")
+        monday = date.fromisoformat(models.week_start()) - timedelta(days=7)
+        for offset, mark in [(-5, 0), (-4, 0), (-3, 0), (-2, 1), (0, 0), (1, 1)]:
+            day = (monday + timedelta(days=offset)).isoformat()
+            models.execute('INSERT INTO habit_marks(date, habit_id, mark, done_at) VALUES (?, ?, ?, ?)',
+                           (day, habit, mark, day + (' 12:00:00' if mark else ' 16:00:00')))
+        response = self.client.get('/weekly-review', query_string={'week': monday.isoformat()})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('20 ч', response.get_data(as_text=True))
+        self.assertIn('class="value">1</div>', response.get_data(as_text=True))
+
+    def test_weekly_review_shows_recovery_change_and_goal_completion(self):
+        monday = date.fromisoformat(models.week_start()) - timedelta(days=7)
+        first, last = monday.isoformat(), (monday + timedelta(days=1)).isoformat()
+        goal = models.execute('INSERT INTO goals(goal) VALUES (?)', ('Выучить испанский',))
+        habit = models.execute('INSERT INTO habits(name, goal_id) VALUES (?, ?)', ('Повторение', goal))
+        models.execute('INSERT INTO habit_marks(date, habit_id, mark) VALUES (?, ?, 1)', (first, habit))
+        models.execute('INSERT INTO recovery_markers(date, sleep_hours) VALUES (?, ?)', (first, 6.5))
+        models.execute('INSERT INTO recovery_markers(date, sleep_hours, wellbeing) VALUES (?, ?, 4)', (last, 8))
+        page = self.client.get('/weekly-review', query_string={'week': first}).get_data(as_text=True)
+        self.assertIn('Выучить испанский', page)
+        self.assertIn('+1,5 ч', page)
+        self.assertIn('Один замер', page)
+
+    def test_excel_bad_row_rolls_back_everything(self):
+        wb = openpyxl.load_workbook(io.BytesIO(self.client.get('/template.xlsx').data))
+        wb['Цели'].append(['Новая цель'])
+        wb['Маркеры'].append(['2025-12-01', 'не число', 60, 3])
+        response = self.upload(wb)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Маркеры', response.get_data(as_text=True))
+        self.assertFalse(models.query('SELECT * FROM goals'))
+
+    def test_excel_accepts_native_excel_dates(self):
+        wb = openpyxl.load_workbook(io.BytesIO(self.client.get('/template.xlsx').data))
+        wb['Трекер'].append([datetime(2025, 12, 1), 'Чтение', '✔'])
+        self.assertEqual(self.upload(wb).status_code, 200)
+        marks = models.query('SELECT date FROM habit_marks')
+        self.assertEqual([m['date'] for m in marks], ['2025-12-01'])
+
+    def test_all_pages_and_offline_assets(self):
+        for rule in app.url_map.iter_rules():
+            if 'GET' in rule.methods and not rule.arguments:
+                with self.subTest(path=rule.rule):
+                    self.assertEqual(self.client.get(rule.rule).status_code, 200)
+        for path in ('css/style.css', 'js/app.js', 'vendor/bootstrap.bundle.min.js', 'vendor/bootstrap.min.css'):
+            with self.client.get('/static/' + path) as response:
+                self.assertEqual(response.status_code, 200)
+
+    def test_dashboard_keeps_setup_steps_until_goal_block_and_habit_exist(self):
+        self.assertIn('Настройте первый день', self.client.get('/').get_data(as_text=True))
+        self.client.post('/goals/add', data={'goal': 'Учебный проект', 'rank': 'A'})
+        self.assertIn('Настройте первый день', self.client.get('/').get_data(as_text=True))
+        # Блок на другой день тоже завершает настройку расписания.
+        self.client.post('/calendar/add', data={'weekday': (date.today().weekday() + 1) % 7,
+                                               'time': '09:00', 'duration': '30', 'title': 'Проект'})
+        self.client.post('/tracker/habit/add', data={'name': 'Разобрать задачу'})
+        self.assertNotIn('Настройте первый день', self.client.get('/').get_data(as_text=True))
+
+    def test_dashboard_separates_daily_marks_from_selected_week(self):
+        habit = models.execute("INSERT INTO habits(name) VALUES ('Учёба')")
+        other = models.execute("INSERT INTO habits(name) VALUES ('Прогулка')")
+        models.execute("INSERT INTO habits(name) VALUES ('Чтение')")
+        today = models.today_str()
+        for habit_id, mark in ((habit, 1), (other, 0)):
+            models.execute('INSERT INTO habit_marks(date, habit_id, mark) VALUES (?, ?, ?)',
+                           (today, habit_id, mark))
+        monday = date.fromisoformat(models.week_start()) - timedelta(days=7)
+        for offset, mark in enumerate((1, 0, 1, 1)):
+            day = (monday + timedelta(days=offset)).isoformat()
+            models.execute('INSERT INTO habit_marks(date, habit_id, mark) VALUES (?, ?, ?)',
+                           (day, habit, mark))
+        page = self.client.get('/', query_string={'week': monday.isoformat()}).get_data(as_text=True)
+        self.assertIn('<dt>Выполнено</dt><dd class="tone-good">1</dd>', page)
+        self.assertIn('<dt>Пропущено</dt><dd>1</dd>', page)
+        self.assertIn('<dt>Нет отметки</dt><dd>1</dd>', page)
+        self.assertIn('75%', page)
+        self.assertIn('3 ✔ из 4 отметок', page)
+
+    def test_guide_is_linked_and_focus_timer_has_been_removed(self):
+        home = self.client.get('/').get_data(as_text=True)
+        self.assertIn('/guide#quick-start', home)
+        self.assertNotIn('/blocker', home)
+        self.assertEqual(self.client.get('/blocker').status_code, 404)
+        guide = self.client.get('/guide').get_data(as_text=True)
+        self.assertIn('id="guide-google"', guide)
+        self.assertIn('раз в 30 минут', guide)
+        self.assertIn('id="guide-review"', guide)
+
+    def test_recovery_signals_survive_a_partial_new_entry(self):
+        today = date.today()
+        for offset in range(1, 6):
+            models.execute('INSERT INTO recovery_markers(date, sleep_hours, resting_pulse) VALUES (?, ?, ?)',
+                           ((today - timedelta(days=offset)).isoformat(), 5, 67 if offset <= 2 else 60))
+        models.execute('INSERT INTO recovery_markers(date, wellbeing) VALUES (?, 3)', (today.isoformat(),))
+        self.assertEqual(len(models.check_stop_signals()), 2)
+        models.execute('UPDATE recovery_markers SET sleep_hours=8 WHERE date=?', (today.isoformat(),))
+        signals = models.check_stop_signals()
+        self.assertEqual(len(signals), 1)
+        self.assertIn('Пульс', signals[0])
+
+    def test_invalid_calendar_and_energy_are_not_saved(self):
+        pairs = [('/calendar/add', {'weekday': '8', 'title': 'Блок'}, 'calendar_blocks'),
+                 ('/energy/add', {'morning': '3', 'day': '8'}, 'energy_audit')]
+        for path, form, table in pairs:
+            with self.subTest(path=path):
+                response = self.client.post(path, data=form, follow_redirects=True)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('alert-danger', response.get_data(as_text=True))
+                self.assertFalse(models.query('SELECT * FROM ' + table))
+
+    def test_energy_audit_only_analyses_first_seven_days(self):
+        start = date.today() - timedelta(days=8)
+        # Старые версии принимали любое значение даты. Такая запись не должна ломать аудит.
+        models.execute("INSERT INTO energy_audit(date, period, energy) VALUES ('', 'day', 5)")
+        for offset, energy in ((0, 2), (6, 4), (7, 5)):
+            models.execute('INSERT INTO energy_audit(date, period, energy) VALUES (?, ?, ?)',
+                           ((start + timedelta(days=offset)).isoformat(), 'morning', energy))
+        page = self.client.get('/energy').get_data(as_text=True)
+        self.assertIn('Замеров за первые 7 дней: 2 из 21', page)
+        self.assertIn('<td>3.0</td>', page)
+        self.assertIn('<td>5</td>', page)  # Поздний замер остаётся в истории.
+
+    def test_stop_signal_requires_consecutive_recent_nights(self):
+        today = date.today()
+        def save(offset, hours):
+            models.execute('INSERT OR REPLACE INTO recovery_markers(date, sleep_hours) VALUES (?, ?)',
+                           ((today - timedelta(days=offset)).isoformat(), hours))
+        for offset in (0, 1, 3):
+            save(offset, 5)
+        self.assertEqual(models.check_stop_signals(), [])
+        save(2, 5)
+        self.assertTrue(models.check_stop_signals())
+        save(0, 8)
+        self.assertEqual(models.check_stop_signals(), [])
+
+    def test_pending_skip_reminds_about_next_slot(self):
+        now = datetime.now().replace(hour=8, minute=0, second=0, microsecond=0)
+        goal = models.execute('INSERT INTO goals(goal, minimum) VALUES (?, ?)',
+                              ('Язык', 'Пять карточек'))
+        habit = models.execute('INSERT INTO habits(name, goal_id) VALUES (?, ?)', ('Карточки', goal))
+        models.execute('INSERT INTO calendar_blocks(weekday, time, title, goal_id) VALUES (?, ?, ?, ?)',
+                       (now.weekday(), '09:30', 'Утренний язык', goal))
+        skip = models.execute('INSERT INTO skip_protocol(habit_id, date, created_at) VALUES (?, ?, ?)',
+                              (habit, now.date().isoformat(), now.isoformat(sep=' ')))
+        for path in ('/', '/skip-protocol'):
+            page = self.client.get(path).get_data(as_text=True)
+            self.assertIn('Пять карточек', page)
+            self.assertIn('09:30', page)
+        self.client.post(f'/skip-protocol/{skip}/update', data={'minimum_done': 'on'})
+        self.assertNotIn('Пять карточек', self.client.get('/').get_data(as_text=True))
+
+    def test_export_keeps_repetition_history_and_text(self):
+        models.execute('INSERT INTO cards(question, answer, repetitions) VALUES (?, ?, ?)',
+                       ('=2+2', 'Ответ', 3))
+        workbook = openpyxl.load_workbook(io.BytesIO(self.client.get('/export.xlsx').data))
+        self.assertEqual(workbook['Карточки']['A2'].value, '=2+2')
+        self.assertEqual(workbook['Карточки']['A2'].data_type, 's')
+        headers, row = list(workbook['cards'].values)
+        self.assertEqual(dict(zip(headers, row))['repetitions'], 3)
+
+    def upload(self, wb):
+        content = io.BytesIO()
+        wb.save(content)
+        content.seek(0)
+        return self.client.post('/import', data={'file': (content, 'test.xlsx')}, follow_redirects=True)
+
+
+class FormTokenTests(unittest.TestCase):
+    """Токен сессии: без него изменяющие запросы не выполняются."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
+        self.addCleanup(directory.cleanup)
+        database = patch.object(models, 'DB_PATH', str(Path(directory.name) / 'token-test.db'))
+        database.start()
+        self.addCleanup(database.stop)
+        models.init_db()
+        self.client = testing.client()
+
+    def test_post_without_token_from_alien_page_changes_nothing(self):
+        stranger = app.test_client()  # чужая страница: сессии и токена у неё нет
+        for path, form in [('/goals/add', {'goal': 'Цель', 'rank': 'A'}),
+                           ('/tracker/habit/add', {'name': 'Привычка'}),
+                           ('/calendar/add', {'weekday': '0', 'time': '09:00',
+                                              'duration': '30', 'title': 'Блок'})]:
+            with self.subTest(path=path):
+                self.assertEqual(stranger.post(path, data=form).status_code, 403)
+        self.assertFalse(models.query('SELECT * FROM goals'))
+        self.assertFalse(models.query('SELECT * FROM habits'))
+        self.assertFalse(models.query('SELECT * FROM calendar_blocks'))
+
+    def test_token_of_another_session_is_rejected(self):
+        other = app.test_client()
+        other.get('/')
+        with other.session_transaction() as session:
+            stolen = session['csrf_token']
+        response = app.test_client().post(
+            '/goals/add', data={'goal': 'Цель', 'rank': 'A', 'csrf_token': stolen})
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(models.query('SELECT * FROM goals'))
+
+    def test_forms_and_pages_carry_the_session_token(self):
+        page = self.client.get('/').get_data(as_text=True)
+        with self.client.session_transaction() as session:
+            token = session['csrf_token']
+        self.assertTrue(token)
+        self.assertIn(f'<meta name="csrf-token" content="{token}">', page)
+        for path in ('/calendar', '/settings', '/tracker', '/import-export'):
+            with self.subTest(path=path):
+                page = self.client.get(path).get_data(as_text=True)
+                forms = re.findall(r'<form[^>]*method="post"[^>]*>', page)
+                self.assertTrue(forms)
+                for match in re.finditer(r'<form[^>]*method="post"[^>]*>', page):
+                    # Поле лежит внутри формы: иначе браузер его не отправит.
+                    block = page[match.end():page.find('</form>', match.end())]
+                    self.assertIn('name="csrf_token"', block, match.group(0))
+
+    def test_token_is_accepted_from_header_for_json_requests(self):
+        habit = models.execute('INSERT INTO habits(name) VALUES (?)', ('Чтение',))
+        stranger = app.test_client()
+        stranger.get('/')
+        with stranger.session_transaction() as session:
+            token = session['csrf_token']
+        response = stranger.post('/tracker/mark', headers={'X-CSRF-Token': token},
+                                 json={'habit_id': habit, 'date': models.today_str(), 'mark': 1})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(models.query_one('SELECT mark FROM habit_marks')['mark'], 1)
+
+
+class MigrationTests(unittest.TestCase):
+    """Версия схемы в файле базы и пошаговые миграции."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
+        self.addCleanup(directory.cleanup)
+        database = patch.object(models, 'DB_PATH', str(Path(directory.name) / 'migration.db'))
+        database.start()
+        self.addCleanup(database.stop)
+
+    def legacy_database(self):
+        """База прежней версии: в recovery_markers ещё нет колонки wellbeing."""
+        conn = models.get_db()
+        conn.executescript(
+            "CREATE TABLE recovery_markers ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " date TEXT NOT NULL UNIQUE,"
+            " sleep_hours REAL,"
+            " resting_pulse INTEGER);"
+            "INSERT INTO recovery_markers(date, sleep_hours) VALUES ('2026-01-02', 7.5);"
+        )
+        conn.commit()
+        conn.close()
+
+    def test_fresh_database_records_schema_version(self):
+        models.init_db()
+        conn = models.get_db()
+        self.assertEqual(models.schema_version(conn), models.SCHEMA_VERSION)
+        conn.close()
+
+    def test_migration_adds_column_to_existing_database_and_keeps_rows(self):
+        self.legacy_database()
+        step = lambda conn: models.ensure_column(conn, 'recovery_markers', 'wellbeing', 'INTEGER')
+        with patch.object(models, 'MIGRATIONS', [(1, step)]), patch.object(models, 'SCHEMA_VERSION', 1):
+            models.init_db()
+            models.init_db()  # повторный запуск шаг не повторяет
+        conn = models.get_db()
+        self.assertIn('wellbeing', models.columns(conn, 'recovery_markers'))
+        self.assertEqual(models.schema_version(conn), 1)
+        self.assertEqual(models.query_one('SELECT sleep_hours FROM recovery_markers')['sleep_hours'], 7.5)
+        models.execute("UPDATE recovery_markers SET wellbeing=? WHERE date='2026-01-02'", (4,))
+        self.assertEqual(models.query_one('SELECT wellbeing FROM recovery_markers')['wellbeing'], 4)
+        conn.close()
+
+    def test_failed_migration_leaves_database_untouched(self):
+        self.legacy_database()
+
+        def broken(conn):
+            models.ensure_column(conn, 'recovery_markers', 'wellbeing', 'INTEGER')
+            raise RuntimeError('обрыв миграции')
+
+        with patch.object(models, 'MIGRATIONS', [(1, broken)]), patch.object(models, 'SCHEMA_VERSION', 1):
+            with self.assertRaises(RuntimeError):
+                models.init_db()
+        conn = models.get_db()
+        self.assertNotIn('wellbeing', models.columns(conn, 'recovery_markers'))
+        self.assertEqual(models.schema_version(conn), 0)
+        self.assertEqual(models.query_one('SELECT sleep_hours FROM recovery_markers')['sleep_hours'], 7.5)
+        conn.close()
+
+
+if __name__ == '__main__':
+    unittest.main()

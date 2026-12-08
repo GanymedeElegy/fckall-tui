@@ -1,0 +1,14 @@
+{% from '_agenda_items.html' import entries, google_status %}
+{{ google_status(schedule.google) }}
+<div class="week-agenda">
+    {% for day in schedule.days %}
+    <section class="week-day{% if day.today %} week-day-today{% endif %}" aria-labelledby="calendar-day-{{ loop.index }}">
+        <header class="flex-between wrap">
+            <h3 id="calendar-day-{{ loop.index }}">{{ weekdays[loop.index0] }}</h3>
+            <time datetime="{{ day.date.isoformat() }}">{{ day.date.strftime('%d.%m') }}</time>
+            {% if day.today %}<span class="badge badge-ok">Сегодня</span>{% endif %}
+        </header>
+        {{ entries(day) }}
+    </section>
+    {% endfor %}
+</div>

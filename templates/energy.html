@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Энерго-аудит — Супер-дисциплина{% endblock %}
+{% block content %}
+<h1 class="page-title">Энерго-аудит</h1>
+<p class="page-subtitle">Первые 7 дней — три раза в день (утро, день, вечер) оценка энергии 1–5. Блоки A ставятся в окна с устойчиво высокой энергией.</p>
+
+<div class="card">
+    <h3>Оценка энергии</h3>
+    <form method="post" action="{{ url_for('energy_add') }}">
+        {{ csrf_field() }}
+        <div class="form-row mb-2">
+            <div><label class="form-label" for="energyDate">Дата</label><input class="form-control" id="energyDate" type="date" name="date" value="{{ date }}" max="{{ today }}" required></div>
+            {% for p, label in [('morning','Утро'), ('day','День'), ('evening','Вечер')] %}
+            <div>
+                <label class="form-label" for="energy-{{ p }}">{{ label }} (1–5)</label>
+                <select class="form-select" id="energy-{{ p }}" name="{{ p }}">
+                    <option value="">—</option>
+                    {% for i in [1,2,3,4,5] %}
+                    <option value="{{ i }}" {{ 'selected' if entries[p] and entries[p]['energy'] == i }}>{{ i }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endfor %}
+        </div>
+        <button class="btn btn-primary" type="submit">Сохранить</button>
+    </form>
+</div>
+
+<div class="card">
+    <h3>Окна энергии</h3>
+    <p class="mb-2" id="audit-progress">Замеров за первые 7 дней: {{ audit_count }} из 21</p>
+    <progress class="audit-progress mb-2" value="{{ audit_count }}" max="21" aria-labelledby="audit-progress"></progress>
+    {% if analysis %}
+    <p class="small muted">Период аудита: {{ audit_range }}.</p>
+    <div class="chart-container"><canvas id="energyChart" aria-label="Средняя энергия по времени суток"></canvas></div>
+    <table class="table">
+        <thead><tr><th>Период</th><th>Средняя энергия</th><th>Дней</th></tr></thead>
+        <tbody>
+            {% for a in analysis %}
+            <tr>
+                <td>{{ period_labels.get(a['period'], a['period']) }}</td>
+                <td>{{ a['avg_energy'] }}</td>
+                <td>{{ a['n'] }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% if audit_count == 21 %}
+    <p>Самая высокая средняя энергия: <strong>{{ best_periods|map('replace', 'morning', 'утро')|map('replace', 'day', 'день')|map('replace', 'evening', 'вечер')|join(', ') }}</strong>. Проверьте, удобно ли ставить блоки A в это время.</p>
+    {% else %}
+    <p class="small muted">Средние предварительные: для сравнения окон нужны замеры утром, днём и вечером за все семь дней.</p>
+    {% endif %}
+    {% else %}
+    <p class="muted">Данных пока нет. Заполняйте оценки три раза в день первые 7 дней.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h3>История</h3>
+    {% if history %}
+    <table class="table">
+        <thead><tr><th>Дата</th><th>Период</th><th>Энергия</th></tr></thead>
+        <tbody>
+            {% for e in history %}
+            <tr>
+                <td>{{ e['date'] }}</td>
+                <td>{{ period_labels.get(e['period'], e['period']) }}</td>
+                <td>{{ e['energy'] }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="muted">Записей пока нет.</p>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    {% if analysis %}
+    var labels = [{% for a in analysis %}'{{ period_labels.get(a['period'], a['period']) }}'{{ ',' if not loop.last }}{% endfor %}];
+    var values = [{% for a in analysis %}{{ a['avg_energy'] }}{{ ',' if not loop.last }}{% endfor %}];
+    drawBarChart('energyChart', labels, values);
+    {% endif %}
+})();
+</script>
+{% endblock %}

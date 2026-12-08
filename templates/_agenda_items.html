@@ -1,0 +1,40 @@
+{% macro google_status(state) %}
+    {% if state %}
+    <div class="sync-note{% if state.last_error or not state.covered %} sync-note-warning{% endif %}">
+        <strong>Google Calendar · {{ 'последний снимок' if state.last_error or not state.covered else 'обновлено' }} {{ state.updated_label }}</strong>
+        {% if state.last_error %}<span>{{ state.last_error }} Показаны сохранённые события.</span>{% endif %}
+        {% if not state.covered %}<span>Часть дат вне снимка Google ({{ state.range_label }}). Пустые дни вне этого периода не означают, что в Google ничего нет.</span>{% endif %}
+    </div>
+    {% endif %}
+{% endmacro %}
+
+{% macro entries(day) %}
+    {% if day.all_day or day.rows %}
+    <ul class="agenda-list">
+        {% for item in day.all_day %}
+        <li class="agenda-entry agenda-google">
+            <span class="agenda-clock muted">Весь день</span>
+            <div class="agenda-entry-title">
+                <strong>{{ item.title }}</strong>
+                <div class="agenda-entry-meta">Google{% if item.place %} · {{ item.place }}{% endif %}</div>
+            </div>
+        </li>
+        {% endfor %}
+        {% for item in day.rows %}
+        <li class="agenda-entry agenda-{{ item.source }}{% if item.ongoing %} agenda-live{% endif %}">
+            <span class="agenda-clock"><time datetime="{{ item.left.isoformat() }}">{{ item.label }}</time>{% if item.until %}<small>до {{ item.until }}</small>{% endif %}</span>
+            <div class="agenda-entry-title">
+                <strong>{{ item.title }}</strong>
+                <div class="agenda-entry-meta">
+                    {{ 'Google · свободен' if item.source == 'google' and not item.busy else 'Google' if item.source == 'google' else 'Свой блок' }}{% if item.place %} · {{ item.place }}{% endif %}
+                    {% if item.conflict %}<span class="agenda-conflict">Пересечение с Google</span>{% endif %}
+                </div>
+            </div>
+            {% if item.priority %}<span class="badge badge-{{ item.priority|lower }}" aria-label="Приоритет {{ item.priority }}">{{ item.priority }}</span>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="agenda-empty">Нет записей в расписании.</p>
+    {% endif %}
+{% endmacro %}
