@@ -1,179 +1,492 @@
-{% extends 'base.html' %}
-{% from '_skip_reminder.html' import show_minimum %}
-{% block title %}Сегодня — Супер-дисциплина{% endblock %}
+{% extends "base.html" %}
+{% block title %}Сегодня — F#CK ALL{% endblock %}
 {% block content %}
-<header class="day-hero">
+<section class="day-hero">
     <div class="hero-copy">
-        <time class="eyebrow" datetime="{{ day_key }}">{{ date_label }}</time>
+        <p class="eyebrow">{{ date_label }}</p>
         <h1>Сегодня</h1>
-        <p>Проверьте расписание, выберите первое действие и отметьте выполненный минимум.</p>
-        <div class="flex wrap">
-            <a class="btn btn-primary" href="{{ url_for('tracker') }}">К отметкам <span aria-hidden="true">↗</span></a>
-            <a class="btn btn-ghost" href="{{ url_for('guide', _anchor='quick-start') }}">Как начать</a>
+        <p>Система держится на ритме, среде и быстром возврате после сбоев. Работайте блоками, в трудный день выполняйте минимум.</p>
+        <div class="flex wrap mt-2">
+            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#sessionModal">Начать сессию</button>
+            <a class="btn btn-ghost" href="{{ url_for('tracker') }}">Трекер привычек</a>
+            <a class="btn btn-ghost" href="{{ url_for('guide') }}#quick-start">Как работать</a>
         </div>
     </div>
-    <div class="hero-phase">
-        <span class="eyebrow">План внедрения</span>
-        <strong>{{ phase.title }}</strong>
-        <a href="{{ url_for('implementation') }}">Чек-лист фазы <span aria-hidden="true">↗</span></a>
+    <div class="hero-side">
+        <div class="hero-phase">
+            <span class="eyebrow">Фаза {{ phase.phase }} из 3</span>
+            <strong>{{ phase.title }}</strong>
+            <a href="{{ url_for('implementation') }}">План внедрения →</a>
+        </div>
+        <div class="week-switcher" aria-label="Переключение недели для метрик">
+            <a href="{{ url_for('dashboard', week=prev_week) }}" title="Предыдущая неделя">←</a>
+            <span>{{ week_range }}</span>
+            {% if not current_week %}
+                <a href="{{ url_for('dashboard') }}" title="Вернуться к текущей неделе">Сейчас</a>
+            {% endif %}
+            <a href="{{ url_for('dashboard', week=next_week) }}" title="Следующая неделя">→</a>
+        </div>
     </div>
-</header>
-
-{% if reminders or criteria.signals %}
-<div class="day-alerts">
-    {% if reminders %}
-    <section class="card day-alert" aria-labelledby="minimum-heading">
-        <div class="flex-between wrap section-heading">
-            <h2 id="minimum-heading">Минимум после пропуска</h2>
-            <a href="{{ url_for('skip_protocol') }}">К протоколу ↗</a>
-        </div>
-        {% for reminder in reminders.values() %}
-            {% if reminder.name %}<strong>{{ reminder.name }}</strong>{% endif %}
-            {{ show_minimum(reminder) }}
-        {% endfor %}
-    </section>
-    {% endif %}
-    {% if criteria.signals %}
-    <section class="card day-alert" aria-labelledby="signals-heading">
-        <div class="flex-between wrap section-heading">
-            <h2 id="signals-heading">Проверьте нагрузку</h2>
-            <a href="{{ url_for('protection') }}">Защитный контур ↗</a>
-        </div>
-        <ul class="mb-2">{% for signal in criteria.signals %}<li>{{ signal }}</li>{% endfor %}</ul>
-    </section>
-    {% endif %}
-</div>
-{% endif %}
+</section>
 
 {% if starter_steps %}
-<nav class="card starter-card" aria-label="Первые действия">
-    <div class="section-heading"><h2>Настройте первый день</h2></div>
+<section class="card" aria-labelledby="starter-title">
+    <div class="section-heading">
+        <div>
+            <p class="eyebrow">Быстрый старт</p>
+            <h2 id="starter-title">Настройте первый день</h2>
+        </div>
+        <a href="{{ url_for('guide') }}#quick-start">Инструкция</a>
+    </div>
     <ol class="starter-steps">
-        {% for title, hint, link, done in starter_steps %}
-        <li{% if done %} class="step-done"{% endif %}>
-            <a href="{{ link }}">{{ title }}</a>
-            <span>{{ 'Готово' if done else hint }}</span>
+        {% for title, note, href, done in starter_steps %}
+        <li class="{{ 'step-done' if done else '' }}">
+            <a href="{{ href }}">{{ title }}</a>
+            <span>{{ note }}</span>
         </li>
         {% endfor %}
     </ol>
-</nav>
+</section>
 {% endif %}
 
-<section class="week-pulse" aria-labelledby="criteria-heading">
-    <div class="flex-between wrap section-heading">
-        <div><p class="eyebrow">{{ week_range }}</p><h2 id="criteria-heading">Итоги недели</h2></div>
-        <a href="{{ url_for('weekly_review', week=week_start) }}">Недельный обзор <span aria-hidden="true">↗</span></a>
+<section aria-label="План работы с приложением">
+    <div class="section-heading">
+        <div>
+            <p class="eyebrow">План работы</p>
+            <h2>Четыре шага ритма: день и неделя</h2>
+        </div>
+        <a href="{{ url_for('guide') }}#quick-start">Полная карта разделов →</a>
+    </div>
+    <div class="workflow-rail">
+        {% for w in workflow_steps %}
+        <a href="{{ w.url }}" class="workflow-card {{ 'is-done' if w.done else '' }}">
+            <div class="workflow-head">
+                <span class="workflow-num">{{ '✓' if w.done else w.step }}</span>
+                <span class="workflow-status">{{ 'Сделано' if w.done else w.cta ~ ' →' }}</span>
+            </div>
+            <strong>{{ w.title }}</strong>
+            <span class="workflow-desc">{{ w.desc }}</span>
+        </a>
+        {% endfor %}
+    </div>
+</section>
+
+{% if criteria.signals or reminders or obs_count >= 3 %}
+<section class="day-alerts" aria-label="Требует внимания">
+    {% if criteria.signals %}
+    <div class="card day-alert">
+        <p class="eyebrow">Стоп-сигнал восстановления</p>
+        <h2>Нагрузку стоит снизить до минимума</h2>
+        {% for signal in criteria.signals %}<p class="mb-2">{{ signal }}</p>{% endfor %}
+        <a class="btn btn-sm btn-ghost" href="{{ url_for('protection') }}">Защитный контур</a>
+    </div>
+    {% endif %}
+    {% if reminders %}
+    <div class="card day-alert">
+        <p class="eyebrow">Возврат после пропуска</p>
+        <h2>Запланируйте минимум в ближайший слот</h2>
+        {% for reminder in reminders.values() %}
+        <p class="mb-2">
+            <strong>{{ reminder.name or 'Привычка' }}</strong>{% if reminder.minimum %}: минимум «{{ reminder.minimum }}»{% endif %}.
+            {% if reminder.slot %}
+                Ближайший слот — {{ reminder.slot }}{% if reminder.slot_title %} ({{ reminder.slot_title }}){% endif %}.
+            {% else %}
+                Окно возврата до {{ reminder.deadline }}.
+            {% endif %}
+        </p>
+        {% endfor %}
+        <a class="btn btn-sm btn-ghost" href="{{ url_for('skip_protocol') }}">Протокол пропуска</a>
+    </div>
+    {% endif %}
+    {% if obs_count >= 3 and not criteria.signals %}
+    <div class="card day-alert">
+        <p class="eyebrow">Защитный контур</p>
+        <h2>Признаки жёсткого контроля ({{ obs_count }} из 5)</h2>
+        <p class="muted small mb-2">В анкете навязчивости отмечено {{ obs_count }} пункта. Проверьте потолок нагрузки и правило безвинного возврата.</p>
+        <a class="btn btn-sm btn-ghost" href="{{ url_for('protection') }}">Проверить контур</a>
+    </div>
+    {% endif %}
+</section>
+{% endif %}
+
+<section aria-labelledby="criteria-title">
+    <div class="section-heading">
+        <div>
+            <p class="eyebrow">Ключевые критерии недели</p>
+            <h2 id="criteria-title">Основные метрики ({{ week_range }})</h2>
+        </div>
+        <a href="{{ url_for('weekly_review', week=week_start) }}">Недельный обзор →</a>
     </div>
     <div class="metric-grid day-metrics">
-        <div class="metric{{ (' ok' if criteria.percent_ok else ' bad') if criteria.total else '' }}">
-            <div class="label">Выполнение</div>
-            <div class="value">{{ ('%g'|format(criteria.percent)|replace('.', ',') ~ '%') if criteria.total else '—' }}</div>
-            <div class="label">{% if criteria.total %}{{ criteria.done }} ✔ из {{ criteria.total }} отметок{% else %}Пока нет отметок{% endif %} · цель ≥ 80%</div>
-            {% if criteria.total %}<progress value="{{ criteria.done }}" max="{{ criteria.total }}" aria-label="Выполнено {{ criteria.done }} из {{ criteria.total }} отметок"></progress>{% endif %}
+        <div class="metric {{ 'ok' if criteria.percent_ok else ('bad' if criteria.total else 'accent') }}">
+            <div class="label">Выполнение за неделю</div>
+            <div class="value">
+                {{ ('%.0f%%' % criteria.percent) if criteria.percent is not none else '—' }}
+                {% if criteria.delta is not none %}
+                    <span class="delta-pill {{ 'up' if criteria.delta > 0 else ('down' if criteria.delta < 0 else 'flat') }}">
+                        {{ ('%+.1f%%' % criteria.delta) }}
+                    </span>
+                {% endif %}
+            </div>
+            <div class="label">
+                {% if criteria.total %}{{ criteria.done }} ✔ из {{ criteria.total }} отметок · цель ≥ 80%{% else %}отметок за неделю ещё нет{% endif %}
+            </div>
+            {% if criteria.total %}
+            <div class="bar-track mt-2">
+                <div class="bar-fill {{ 'is-good' if criteria.percent_ok else '' }}" style="width: {{ criteria.percent }}%;"></div>
+            </div>
+            {% endif %}
         </div>
-        <div class="metric{{ (' ok' if criteria.max_miss <= 1 else ' bad') if criteria.max_miss is not none else '' }}">
-            <div class="label">Серия пропусков</div>
+
+        <div class="metric {{ 'ok' if criteria.max_miss is not none and criteria.max_miss <= 1 else ('bad' if criteria.max_miss else '') }}">
+            <div class="label">Макс. пропусков подряд</div>
             <div class="value">{{ criteria.max_miss if criteria.max_miss is not none else '—' }}</div>
-            <div class="label">Максимум по одной привычке · цель ≤ 1</div>
+            <div class="label">
+                {% if criteria.max_miss is none %}ориентир: не более 1 подряд{% elif criteria.max_miss == 0 %}серия чистая, пропусков нет{% elif criteria.max_miss == 1 %}в пределах нормы (≤ 1){% else %}выше нормы — откройте протокол{% endif %}
+            </div>
         </div>
-        <div class="metric{{ (' bad' if criteria.max_return > 24 else ' ok' if not criteria.return_pending else '') if criteria.max_return is not none else '' }}">
-            <div class="label">Самый долгий возврат</div>
-            <div class="value">{% if criteria.max_return is not none %}{{ '≈' if criteria.return_estimated else '' }}{{ '%g'|format(criteria.max_return|round(2))|replace('.', ',') }} ч{% else %}—{% endif %}</div>
-            <div class="label">Цель ≤ 24 ч{% if criteria.return_pending %} · без возврата: {{ criteria.return_pending }}{% elif criteria.total and criteria.max_miss == 0 %} · не требовался{% endif %}</div>
+
+        <div class="metric {{ 'bad' if criteria.return_pending or (criteria.max_return is not none and criteria.max_return > 24) else ('ok' if criteria.max_return is not none else '') }}">
+            <div class="label">Скорость возврата</div>
+            <div class="value">
+                {% if criteria.max_return is not none %}{{ '~' if criteria.return_estimated }}{{ '%.0f' % criteria.max_return }} ч
+                {% elif criteria.return_pending %}нет
+                {% else %}—{% endif %}
+            </div>
+            <div class="label">
+                {% if criteria.return_pending %}без возврата: {{ criteria.return_pending }}
+                {% elif criteria.avg_return is not none %}средний возврат: {{ '%.1f' % criteria.avg_return }} ч · цель ≤ 24 ч
+                {% else %}ориентир: возврат ≤ 24 ч{% endif %}
+            </div>
         </div>
-        <div class="metric{{ ' bad' if criteria.signals else '' }}">
-            <div class="label">Стоп-сигналы сейчас</div>
-            <div class="value">{{ criteria.signals|length if fresh_marker else '—' }}</div>
-            <div class="label">{{ 'По сну и пульсу · цель 0' if fresh_marker else 'Нет свежих данных сна или пульса' }}</div>
+
+        <div class="metric {{ 'bad' if criteria.signals else ('ok' if fresh_marker else 'info') }}">
+            <div class="label">Восстановление</div>
+            <div class="value">{{ criteria.signals|length if criteria.signals else ('Норма' if fresh_marker else 'Нет замера') }}</div>
+            <div class="label">
+                {% if criteria.signals %}есть стоп-сигнал
+                {% elif latest %}сон {{ latest.sleep_hours if latest.sleep_hours is not none else '—' }} ч · пульс {{ latest.resting_pulse if latest.resting_pulse is not none else '—' }}
+                {% else %}внесите утренние маркеры{% endif %}
+            </div>
         </div>
     </div>
-    <p class="small muted week-note">Пустые клетки не участвуют в расчёте. Знак «≈» — оценка по датам, когда точное время неизвестно.</p>
+</section>
+
+<section class="insights-grid mt-2" aria-label="Динамика и сводка системы">
+    <div class="card mb-0">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow">Горизонт дисциплины</p>
+                <h2>Динамика за 7 / 30 / 90 дней</h2>
+            </div>
+            <span class="small muted">Без обнуляемых штрафных серий</span>
+        </div>
+        <div class="horizon-row">
+            <div class="horizon-box">
+                <div class="h-label">7 дней</div>
+                <div class="h-val {{ 'tone-good' if dynamics.d7.percent is not none and dynamics.d7.percent >= 80 else '' }}">
+                    {{ ('%.0f%%' % dynamics.d7.percent) if dynamics.d7.percent is not none else '—' }}
+                </div>
+                <div class="h-sub">{{ dynamics.d7.done }} ✔ из {{ dynamics.d7.total }} · {{ dynamics.d7.active_days }}/7 дн.</div>
+            </div>
+            <div class="horizon-box">
+                <div class="h-label">30 дней</div>
+                <div class="h-val {{ 'tone-good' if dynamics.d30.percent is not none and dynamics.d30.percent >= 80 else '' }}">
+                    {{ ('%.0f%%' % dynamics.d30.percent) if dynamics.d30.percent is not none else '—' }}
+                </div>
+                <div class="h-sub">{{ dynamics.d30.done }} ✔ из {{ dynamics.d30.total }} · {{ dynamics.d30.active_days }}/30 дн.</div>
+            </div>
+            <div class="horizon-box">
+                <div class="h-label">90 дней</div>
+                <div class="h-val {{ 'tone-good' if dynamics.d90.percent is not none and dynamics.d90.percent >= 80 else '' }}">
+                    {{ ('%.0f%%' % dynamics.d90.percent) if dynamics.d90.percent is not none else '—' }}
+                </div>
+                <div class="h-sub">{{ dynamics.d90.done }} ✔ из {{ dynamics.d90.total }} · {{ dynamics.d90.active_days }}/90 дн.</div>
+            </div>
+        </div>
+        <div class="rhythm-head">
+            <span class="small muted">Ритм последних 14 дней</span>
+            <span class="small muted">активных дней за месяц: <strong style="color:var(--text)">{{ dynamics.d30.active_days }}</strong></span>
+        </div>
+        <div class="rhythm-grid" role="img" aria-label="Ритм выполнения за 14 дней">
+            {% for d in activity_14d %}
+            {% set bar_h = (d.percent * 0.36 + 8) if d.percent is not none else 6 %}
+            <div class="rhythm-col {{ 'is-today' if d.today else '' }}"
+                 title="{{ d.short }}: {{ (d.done ~ ' ✔ из ' ~ d.total ~ ' (' ~ d.percent ~ '%)') if d.total else 'нет отметок' }}">
+                <div class="rhythm-bar {{ 'lvl-good' if d.percent is not none and d.percent >= 80 else ('lvl-mid' if d.percent is not none and d.percent >= 50 else ('lvl-low' if d.total else '')) }}"
+                     style="height: {{ bar_h|round|int }}px;"></div>
+                <span class="rhythm-day">{{ d.short[:2] }}</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card mb-0">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow">Состояние контура</p>
+                <h2>Сводка системы</h2>
+            </div>
+        </div>
+        <div class="system-stack">
+            <a href="{{ url_for('calendar') }}" class="sys-tile">
+                <span class="sys-k">Нагрузка недели</span>
+                <span class="sys-v">{{ planned_load.total_hours }} ч</span>
+                <span class="sys-s">{{ planned_load.blocks }} бл. · A: {{ planned_load.by_priority_hours.A }} ч{% if load_ceiling %} · потолок: {{ load_ceiling }}{% endif %}</span>
+            </a>
+            <a href="{{ url_for('anki') }}" class="sys-tile">
+                <span class="sys-k">Карточки Anki</span>
+                <span class="sys-v {{ 'tone-good' if anki_summary.decks and anki_summary.ready == 0 else '' }}">
+                    {{ anki_summary.ready if anki_summary.decks else '—' }}
+                </span>
+                <span class="sys-s">
+                    {% if anki_summary.decks %}к ответу · сегодня {{ anki_summary.answered_today }} · всего {{ anki_summary.total_cards }}{% else %}колоды ещё не загружены{% endif %}
+                </span>
+            </a>
+            <a href="{{ url_for('goals') }}" class="sys-tile">
+                <span class="sys-k">Фокус целей</span>
+                <span class="sys-v">{{ priorities|length }} / 2 <small class="muted" style="font-size:0.78rem">A</small></span>
+                <span class="sys-s">всего активных целей: {{ active_goals|length }}</span>
+            </a>
+            <a href="{{ url_for('markers') }}" class="sys-tile">
+                <span class="sys-k">Самочувствие</span>
+                <span class="sys-v">
+                    {% if latest and latest.wellbeing is not none %}{{ latest.wellbeing }}/5{% else %}—{% endif %}
+                </span>
+                <span class="sys-s">
+                    {% if latest %}от {{ latest.date[8:10] }}.{{ latest.date[5:7] }} · сон {{ latest.sleep_hours if latest.sleep_hours is not none else '—' }} ч{% else %}замеров ещё нет{% endif %}
+                </span>
+            </a>
+        </div>
+    </div>
 </section>
 
 <div class="day-layout">
-    <section class="card day-agenda" aria-labelledby="agenda-heading">
-        <div class="flex-between wrap section-heading">
-            <h2 id="agenda-heading">Расписание дня</h2>
-            <a href="{{ url_for('calendar') }}">Вся неделя <span aria-hidden="true">↗</span></a>
-        </div>
-        <div data-schedule-url="{{ url_for('schedule_fragment', view='today') }}" data-journal-day="{{ day_key }}">
-            {% include '_agenda_today.html' %}
-        </div>
-    </section>
+    <div>
+        <section class="card day-agenda" aria-labelledby="agenda-title">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">Расписание дня</p>
+                    <h2 id="agenda-title">Сегодня в календаре</h2>
+                </div>
+                <a href="{{ url_for('calendar') }}">Вся неделя →</a>
+            </div>
+            <div data-schedule-url="{{ url_for('schedule_fragment', view='today') }}"
+                 data-journal-day="{{ day_key }}">
+                {% include '_agenda_today.html' %}
+            </div>
+        </section>
 
-    <section class="card day-routine" aria-labelledby="routine-heading">
-        <div class="flex-between wrap section-heading">
-            <h2 id="routine-heading">Отметки дня</h2>
-            <a href="{{ url_for('tracker') }}">Трекер ↗</a>
-        </div>
-        {% if habits %}
-        <dl class="habit-totals">
-            <div><dt>Выполнено</dt><dd class="tone-good">{{ habit_done }}</dd></div>
-            <div><dt>Пропущено</dt><dd>{{ habit_missed }}</dd></div>
-            <div><dt>Нет отметки</dt><dd>{{ habit_open }}</dd></div>
-        </dl>
-        <ul class="routine-list">
-            {% for h in habits %}
-            <li><span>{{ h.name }}</span>
-                <span class="badge {{ 'badge-ok' if h.mark == 1 else 'badge-bad' if h.mark == 0 else 'badge-info' }}">
-                    {{ '✔' if h.mark == 1 else '✘' if h.mark == 0 else '—' }}
-                    <span class="visually-hidden">{{ 'Выполнено' if h.mark == 1 else 'Пропуск' if h.mark == 0 else 'Без отметки' }}</span>
-                </span>
-            </li>
-            {% endfor %}
-        </ul>
-        {% else %}
-        <p class="muted">Добавьте в трекер действие, которое хотите отмечать.</p>
-        {% endif %}
-        <div class="report-strip">
-            <span><strong>Отчёт дня</strong><small>{{ ('✔ Выполнено' if today_report.mark else '✘ Пропуск') if today_report else 'Ещё не записан' }}</small></span>
-            <a href="{{ url_for('report') }}">{{ 'Открыть' if today_report else 'Записать' }} ↗</a>
-        </div>
-    </section>
+        <section class="card" aria-labelledby="week-habits-title">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">Разрез по привычкам</p>
+                    <h2 id="week-habits-title">Неделя и 30 дней</h2>
+                </div>
+                <a href="{{ url_for('tracker') }}">Таблица 7 дней →</a>
+            </div>
+            {% set active_stats = stats | selectattr('active') | list %}
+            {% if active_stats %}
+            <div class="habit-progress">
+                {% for s in active_stats %}
+                <div class="habit-progress-row">
+                    <div class="habit-progress-name">
+                        <strong>{{ s.name }}</strong>
+                        <small>
+                            {% if s.goal_name %}<span class="badge badge-{{ s.goal_rank or 'B' }}">{{ s.goal_rank or '•' }}</span> {{ s.goal_name }}{% else %}Без привязки к цели{% endif %}
+                        </small>
+                    </div>
+                    <div class="bar-track">
+                        <div class="bar-fill {{ 'is-good' if s.percent is not none and s.percent >= 80 else '' }}"
+                             style="width: {{ s.percent or 0 }}%;"></div>
+                    </div>
+                    <div class="habit-progress-nums">
+                        <strong>{{ ('%.0f%%' % s.percent) if s.percent is not none else '—' }}</strong>
+                        <span class="muted">({{ s.done }}/{{ s.total }})</span>
+                        {% if s.percent_30d is not none %}
+                        <span class="muted small"> · 30д: {{ '%.0f%%' % s.percent_30d }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="muted mb-0">Активных привычек пока нет. Добавьте первую в <a href="{{ url_for('tracker') }}">трекере</a>.</p>
+            {% endif %}
+        </section>
+    </div>
+
+    <div>
+        <section class="card day-routine" aria-labelledby="routine-title">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">Отметки за сегодня</p>
+                    <h2 id="routine-title">Привычки дня{% if today_pct is not none %} · {{ today_pct }}%{% endif %}</h2>
+                </div>
+                <a href="{{ url_for('tracker') }}">Все 7 дней →</a>
+            </div>
+            {% if habits %}
+            <dl class="habit-totals">
+                <div><dt>Выполнено</dt><dd class="tone-good">{{ habit_done }}</dd></div>
+                <div><dt>Пропущено</dt><dd>{{ habit_missed }}</dd></div>
+                <div><dt>Нет отметки</dt><dd>{{ habit_open }}</dd></div>
+            </dl>
+            <ul class="routine-list">
+                {% for h in habits %}
+                <li>
+                    <div class="routine-info">
+                        <span class="routine-name">{{ h.name }}</span>
+                        <span class="routine-sub">
+                            {% if h.goal_name %}{{ h.goal_name }}
+                            {% else %}Нажмите ✔ или ✘ сразу после блока{% endif %}
+                        </span>
+                    </div>
+                    <div class="quick-mark-group">
+                        <button type="button"
+                                class="quick-btn {{ 'is-done' if h.mark == 1 else '' }}"
+                                title="Отметить выполненным сегодня"
+                                data-quick-done
+                                data-habit-id="{{ h.id }}"
+                                data-date="{{ day_key }}">✔</button>
+                        <button type="button"
+                                class="quick-btn {{ 'is-miss' if h.mark == 0 else '' }}"
+                                title="Зафиксировать пропуск с причиной"
+                                data-mark-cell
+                                data-habit-id="{{ h.id }}"
+                                data-habit-name="{{ h.name }}"
+                                data-date="{{ day_key }}"
+                                data-mark="{{ h.mark if h.mark is not none else '' }}"
+                                data-reason="{{ h.reason or '' }}">✘</button>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="muted">Привычек пока нет. Добавьте 1–3 действия в трекер и отмечайте их сразу после блока.</p>
+            {% endif %}
+            <div class="report-strip">
+                <div>
+                    <small>Вечерний отчёт без оценки</small>
+                    <strong>{% if today_report %}{{ '✔ Зафиксирован' if today_report.mark == 1 else '✘ Зафиксирован' }}{% else %}Сегодня ещё не заполнен{% endif %}</strong>
+                </div>
+                <a href="{{ url_for('report') }}">Открыть →</a>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="priorities-title">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">Главный фокус (ранг A)</p>
+                    <h2 id="priorities-title">Не больше двух целей A</h2>
+                </div>
+                <a href="{{ url_for('goals') }}">Все цели →</a>
+            </div>
+            {% if priorities %}
+            <ul class="priority-list">
+                {% for g in priorities %}
+                <li>
+                    <span class="badge badge-A">A</span>
+                    <div>
+                        <strong>{{ g.goal }}</strong>
+                        {% if g.norm %}<div class="small muted">Норма: {{ g.norm }}</div>{% endif %}
+                        {% if g.minimum %}<div class="small muted">Минимум: {{ g.minimum }}</div>{% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="muted mb-0">Целей ранга A пока нет. Выберите 1–2 главные цели и задайте минимум на трудный день.</p>
+            {% endif %}
+        </section>
+    </div>
 </div>
 
-<div class="day-layout day-detail">
-    <section class="card" aria-labelledby="progress-heading">
-        <div class="flex-between wrap section-heading"><h2 id="progress-heading">Привычки за неделю</h2><a href="{{ url_for('weekly_review', week=week_start) }}">По целям ↗</a></div>
-        {% if stats %}
-        <ul class="habit-progress">
-            {% for s in stats if s.active or s.total %}
-            <li>
-                <strong>{{ s.name }}</strong>
-                {% if s.total %}
-                <progress value="{{ s.done }}" max="{{ s.total }}" aria-label="{{ s.name }}: {{ s.done }} из {{ s.total }}"></progress>
-                <span class="small muted">{{ s.done }} из {{ s.total }}</span>
-                {% else %}<span class="small muted">Нет отметок</span>{% endif %}
-            </li>
-            {% else %}<li class="muted">На этой неделе пока нет активных привычек или отметок.</li>{% endfor %}
-        </ul>
-        {% else %}
-        <p class="empty-state">Прогресс появится после первых отметок в трекере.</p>
-        {% endif %}
-    </section>
-    <section class="card" aria-labelledby="recovery-heading">
-        <div class="flex-between wrap section-heading"><h2 id="recovery-heading">Восстановление</h2><a href="{{ url_for('markers') }}">Внести замер ↗</a></div>
-        {% if latest %}
-        <p class="small muted mb-2">Последняя запись: <time datetime="{{ latest.date }}">{{ latest.date[8:] }}.{{ latest.date[5:7] }}.{{ latest.date[:4] }}</time>{% if latest.date == day_key %} · сегодня{% endif %}</p>
-        <dl class="recovery-readings">
-            <div><dt>Сон</dt><dd>{{ (latest.sleep_hours|string|replace('.', ',') ~ ' ч') if latest.sleep_hours is not none else '—' }}</dd></div>
-            <div><dt>Пульс покоя</dt><dd>{{ (latest.resting_pulse ~ ' уд/мин') if latest.resting_pulse is not none else '—' }}</dd></div>
-            <div><dt>Самочувствие</dt><dd>{{ (latest.wellbeing ~ ' / 5') if latest.wellbeing is not none else '—' }}</dd></div>
-        </dl>
-        {% else %}
-        <p class="muted">Запишите часы сна, пульс покоя или самочувствие, чтобы отслеживать нагрузку.</p>
-        {% endif %}
-    </section>
+<!-- Модальное окно отметки пропуска с главной -->
+<div class="modal fade" id="markModal" tabindex="-1" aria-hidden="true" aria-labelledby="markModalTitle" data-save-url="{{ url_for('tracker_mark') }}">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="markModalTitle">Отметка привычки</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <div class="flex mb-2">
+                    <label class="check-row"><input type="radio" name="markValue" id="markDone" value="1" checked> ✔ Выполнено</label>
+                    <label class="check-row"><input type="radio" name="markValue" id="markMiss" value="0"> ✘ Пропуск</label>
+                </div>
+                <div id="reasonRow" style="display:none;">
+                    <label for="markReason">Причина пропуска (факт, не оценка)</label>
+                    <input id="markReason" list="skipReasonsList" maxlength="500" placeholder="Выберите или напишите факт…">
+                    <datalist id="skipReasonsList">
+                        {% for r in skip_reasons %}<option value="{{ r }}">{% endfor %}
+                    </datalist>
+                    <p class="small muted mt-2 mb-0">После пропуска можно открыть <a href="{{ url_for('skip_protocol') }}">Протокол пропуска</a>, чтобы вернуться без вины.</p>
+                </div>
+                <p id="markError" class="small mark-error" role="alert" hidden></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost mt-0" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn btn-primary mt-0" id="saveMark">Сохранить</button>
+            </div>
+        </div>
+    </div>
 </div>
 
-{% if priorities %}
-<section class="card" aria-labelledby="priorities-heading">
-    <div class="flex-between wrap section-heading"><h2 id="priorities-heading">Приоритеты A <span class="small muted">{{ priorities|length }} из 2</span></h2><a href="{{ url_for('goals') }}">Цели ↗</a></div>
-    <ul class="priority-list">
-        {% for goal in priorities %}
-        <li><span class="badge badge-a">A</span><div><strong>{{ goal.goal }}</strong><div class="small muted">{{ ('Минимум: ' ~ goal.minimum) if goal.minimum else 'Минимум ещё не задан' }}</div></div></li>
-        {% endfor %}
-    </ul>
-</section>
-{% endif %}
+<!-- Режим выполнения / Сессия (без шума, с ритуалом и минимумом) -->
+<div class="modal fade" id="sessionModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <p class="eyebrow mb-0">Режим выполнения</p>
+                    <h5 class="modal-title">Сессия без трения</h5>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <label for="sessionHabitSelect">Привычка / блок для сессии</label>
+                <select id="sessionHabitSelect">
+                    {% for h in habits %}
+                    <option value="{{ h.id }}"
+                            data-goal="{{ h.goal_name or '' }}">{{ h.name }}{% if h.goal_name %} · {{ h.goal_name }}{% endif %}</option>
+                    {% endfor %}
+                    {% if not habits %}
+                    <option value="">Свободный рабочий блок</option>
+                    {% endif %}
+                </select>
+
+                <label for="sessionRitualSelect">Стартовый ритуал (убрать трение входа)</label>
+                <select id="sessionRitualSelect">
+                    <option value="">— без чек-листа —</option>
+                    {% for block_name in ritual_map.keys() %}
+                    <option value="{{ block_name }}">{{ block_name }}</option>
+                    {% endfor %}
+                </select>
+                <ul id="sessionRitualList" class="session-ritual-list" hidden></ul>
+
+                <div id="sessionMinBox" class="session-min-box">
+                    <strong>Правило трудного дня:</strong>
+                    <span id="sessionMinText">Если нет ресурса на полную норму, выполните минимум из <a href="{{ url_for('goals') }}">раздела «Цели»</a> — он засчитывается полностью.</span>
+                </div>
+
+                <div class="timer-big" id="sessionTimerDisplay">00:00</div>
+                <div class="flex wrap" style="justify-content:center;">
+                    <button type="button" class="btn btn-primary mt-0" id="sessionStartBtn">Старт</button>
+                    <button type="button" class="btn btn-ghost mt-0" id="sessionResetBtn">Сброс</button>
+                </div>
+                <p class="small muted text-center mt-2 mb-0">Таймер не обязателен — он просто помогает мягко войти в блок и завершить его.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost mt-0" data-bs-dismiss="modal">Закрыть</button>
+                {% if habits %}
+                <button type="button" class="btn btn-success mt-0" id="sessionFinishBtn" data-date="{{ day_key }}">✔ Завершить и отметить сегодня</button>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script id="sessionRitualData" type="application/json">{{ ritual_map | tojson }}</script>
 {% endblock %}

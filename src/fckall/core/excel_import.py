@@ -3,7 +3,7 @@
 from contextlib import closing
 from datetime import date, datetime
 
-import models
+from fckall.core import models
 
 
 HEADERS = {

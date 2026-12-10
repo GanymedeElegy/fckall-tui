@@ -2,11 +2,28 @@
 data.db
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 
-# Окружение и кеши Python.
+# Окружение, кеши Python, сборка пакета и артефакты тестов.
 .venv/
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Локальные файлы редакторов и AI-агентов.
+.junie/
+.vscode/
+.idea/
 
 # Служебные файлы macOS.
 .DS_Store
+
+# Собранный бандл десктопного приложения.
+desktop/build/

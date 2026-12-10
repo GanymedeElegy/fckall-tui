@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}Календарь — Супер-дисциплина{% endblock %}
+{% block title %}Календарь — F#CK ALL{% endblock %}
 {% macro week_field() %}<input type="hidden" name="week" value="{{ week_start }}">{% endmacro %}
 {% macro google_fields() %}
     {{ week_field() }}{{ csrf_field() }}
@@ -34,13 +34,31 @@
 {% endmacro %}
 
 {% block content %}
-<header class="page-intro">
-    <p class="eyebrow">Планирование / Расписание</p>
-    <div class="flex-between wrap">
-        <div><h1 class="page-title">Календарь</h1><p class="page-subtitle">Свои еженедельные блоки и события Google в одном расписании. Время — по настройкам Mac.</p></div>
-        <a class="btn btn-primary" href="#local-blocks">Добавить свой блок</a>
+<header class="page-head">
+    <div>
+        <p class="eyebrow">Планирование / Расписание</p>
+        <h1 class="page-title">Календарь</h1>
+        <p class="page-subtitle">Свои еженедельные блоки и события Google в одном расписании. Время — по настройкам Mac.</p>
     </div>
+    <a class="btn btn-primary" href="#local-blocks">Добавить свой блок</a>
 </header>
+
+<section class="load-banner" aria-label="Сводка плановой нагрузки недели">
+    <div>
+        <span class="eyebrow mb-0">Недельная нагрузка по блокам</span>
+        <div><strong>{{ planned_load.total_hours }} ч/нед</strong> <span class="muted small">({{ planned_load.blocks }} бл., свободных дней без блоков: {{ planned_load.free_weekdays }})</span></div>
+    </div>
+    <div class="load-pills">
+        <span class="badge badge-A">A: {{ planned_load.by_priority_hours.A }} ч</span>
+        <span class="badge badge-B">B: {{ planned_load.by_priority_hours.B }} ч</span>
+        <span class="badge badge-C">C: {{ planned_load.by_priority_hours.C }} ч</span>
+        {% if load_ceiling %}
+        <span class="badge badge-info">Потолок: {{ load_ceiling }}</span>
+        {% else %}
+        <a class="pill-link" href="{{ url_for('protection') }}">Задать потолок нагрузки →</a>
+        {% endif %}
+    </div>
+</section>
 
 <section class="card calendar-connection" aria-labelledby="google-calendar">
     <div class="flex-between wrap section-heading">
@@ -58,7 +76,7 @@
     <p class="small muted mb-2">Обновление по сети примерно каждые {{ refresh_minutes }} мин, пока запущен журнал. Без сети доступен последний снимок.</p>
     <details class="connection-help"{% if not schedule.google %} open{% endif %}>
         <summary>{{ 'Заменить календарь' if schedule.google else 'Как подключить' }}</summary>
-        <p class="small muted">В веб-версии Google Calendar откройте «Настройки» → «Настройки моих календарей» → выберите календарь → «Интеграция календаря». Скопируйте <strong>секретный адрес в формате iCal</strong>. Для уже публичного календаря можно использовать его публичный адрес iCal. <a href="{{ url_for('guide', _anchor='guide-google') }}">Подробнее в методичке ↗</a></p>
+        <p class="small muted">В веб-версии Google Calendar откройте «Настройки» → «Настройки моих календарей» → выберите календарь → «Интеграция календаря». Скопируйте <strong>секретный адрес в формате iCal</strong>. Для уже публичного календаря можно использовать его публичный адрес iCal. <a href="{{ url_for('guide', _anchor='google') }}">Подробнее в методичке ↗</a></p>
         <form method="post" action="{{ url_for('calendar_google', action='connect') }}">
             {{ google_fields() }}
             <label class="form-label" for="google-feed-url">Адрес iCal</label>
@@ -98,7 +116,7 @@
     <div class="block-editors">
         {% for b in blocks %}
         <details class="block-editor">
-            <summary><span class="badge badge-{{ b.priority|lower }}" aria-label="Приоритет {{ b.priority }}">{{ b.priority }}</span> <strong>{{ b.title }}</strong> <span class="small muted">{{ weekdays_short[b.weekday] }} · {{ b.time }} · {{ b.duration }} мин</span></summary>
+            <summary><span class="badge badge-{{ b.priority }}" aria-label="Приоритет {{ b.priority }}">{{ b.priority }}</span> <strong>{{ b.title }}</strong> <span class="small muted">{{ weekdays_short[b.weekday] }} · {{ b.time }} · {{ b.duration }} мин</span></summary>
             <form method="post" action="{{ url_for('calendar_edit', block_id=b.id) }}">
                 {{ csrf_field() }}
                 {{ block_fields(b) }}

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fckall"
+version = "1.0.0"
+description = "F#CK ALL — Супер-дисциплина: локальный офлайн-журнал дисциплины (TUI + Web + macOS .app)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "Flask>=3.1,<4",
+    "openpyxl>=3.1",
+    "certifi>=2024.7.4",
+    "icalendar>=6.3.2,<7",
+    "recurring-ical-events>=3.6,<4",
+    "textual>=3.0,<4",
+]
+
+[project.optional-dependencies]
+anki-zstd = ["zstandard>=0.22"]
+
+[project.scripts]
+fckall = "fckall.tui.cli:main"
+fckall-web = "fckall.web.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"fckall.tui" = ["*.tcss"]

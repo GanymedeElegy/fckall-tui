@@ -10,11 +10,11 @@ from unittest.mock import patch
 
 import openpyxl
 
-import agenda
-import google_calendar
-import models
-import testing
-from app import app
+from fckall.core import agenda
+from fckall.core import google_calendar
+from fckall.core import models
+from tests import testing
+from fckall.web.app import app
 
 FEED_URL = 'https://calendar.google.com/calendar/ical/journal%40example.com/private-test-key/basic.ics'
 

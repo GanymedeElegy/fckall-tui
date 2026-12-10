@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 import openpyxl
 
-import models
-import testing
-from app import app
+from fckall.core import models
+from tests import testing
+from fckall.web.app import app
 
 
 class AppTests(unittest.TestCase):
@@ -140,9 +140,25 @@ class AppTests(unittest.TestCase):
         self.assertNotIn('/blocker', home)
         self.assertEqual(self.client.get('/blocker').status_code, 404)
         guide = self.client.get('/guide').get_data(as_text=True)
-        self.assertIn('id="guide-google"', guide)
+        self.assertIn('id="google"', guide)
         self.assertIn('раз в 30 минут', guide)
-        self.assertIn('id="guide-review"', guide)
+        self.assertIn('id="cards"', guide)
+
+    def test_every_guide_contents_link_points_to_an_existing_section(self):
+        guide = self.client.get('/guide').get_data(as_text=True)
+        contents = re.search(r'<nav class="card guide-nav".*?</nav>', guide, re.S).group(0)
+        anchors = re.findall(r'href="#([\w-]+)"', contents)
+        self.assertTrue(anchors)
+        for anchor in anchors:
+            with self.subTest(anchor=anchor):
+                self.assertIn(f'id="{anchor}"', guide)
+
+    def test_guide_describes_scheduler_and_deck_import(self):
+        guide = self.client.get('/guide').get_data(as_text=True)
+        self.assertIn('планировщике Anki', guide)
+        self.assertIn('.apkg', guide)
+        # Методичка не обещает обязательных 24 часов на возврат после пропуска.
+        self.assertIn('фиксированного срока в 24 часа нет', guide)
 
     def test_recovery_signals_survive_a_partial_new_entry(self):
         today = date.today()
@@ -215,6 +231,100 @@ class AppTests(unittest.TestCase):
         self.assertEqual(workbook['Карточки']['A2'].data_type, 's')
         headers, row = list(workbook['cards'].values)
         self.assertEqual(dict(zip(headers, row))['repetitions'], 3)
+
+    def test_deleting_goal_and_habit_cleans_linked_references(self):
+        goal_id = models.execute('INSERT INTO goals(goal, rank) VALUES (?, ?)', ('Проект', 'A'))
+        habit_id = models.execute('INSERT INTO habits(name, goal_id) VALUES (?, ?)', ('Код', goal_id))
+        block_id = models.execute(
+            'INSERT INTO calendar_blocks(weekday, time, duration, title, goal_id) VALUES (?, ?, ?, ?, ?)',
+            (0, '09:00', 60, 'Утренний код', goal_id),
+        )
+        plan_id = models.execute(
+            'INSERT INTO if_then_plans(condition, action, habit_id) VALUES (?, ?, ?)',
+            ('Устал', 'Минимум 5 мин', habit_id),
+        )
+        skip_id = models.execute(
+            'INSERT INTO skip_protocol(habit_id, date, reason) VALUES (?, ?, ?)',
+            (habit_id, date.today().isoformat(), 'Нет сил'),
+        )
+        self.client.post(f'/goals/{goal_id}/delete')
+        self.assertIsNone(models.query_one('SELECT goal_id FROM habits WHERE id = ?', (habit_id,))['goal_id'])
+        self.assertIsNone(models.query_one('SELECT goal_id FROM calendar_blocks WHERE id = ?', (block_id,))['goal_id'])
+
+        self.client.post(f'/tracker/habit/{habit_id}/delete')
+        self.assertIsNone(models.query_one('SELECT habit_id FROM if_then_plans WHERE id = ?', (plan_id,))['habit_id'])
+        self.assertIsNone(models.query_one('SELECT habit_id FROM skip_protocol WHERE id = ?', (skip_id,))['habit_id'])
+
+    def test_habit_pause_toggle_and_skip_protocol_syncs_miss_mark(self):
+        habit_id = models.execute('INSERT INTO habits(name) VALUES (?)', ('Чтение',))
+        today = date.today().isoformat()
+        self.client.post('/skip-protocol/add', data={
+            'habit_id': str(habit_id), 'date': today, 'reason': 'Нет сил',
+        })
+        mark = models.query_one('SELECT mark, reason FROM habit_marks WHERE habit_id = ? AND date = ?',
+                                (habit_id, today))
+        self.assertIsNotNone(mark)
+        self.assertEqual(mark['mark'], 0)
+        self.assertEqual(mark['reason'], 'Нет сил')
+
+        self.client.post(f'/tracker/habit/{habit_id}/toggle')
+        self.assertEqual(models.query_one('SELECT active FROM habits WHERE id = ?', (habit_id,))['active'], 0)
+        self.client.post(f'/tracker/habit/{habit_id}/toggle')
+        self.assertEqual(models.query_one('SELECT active FROM habits WHERE id = ?', (habit_id,))['active'], 1)
+
+    def test_anki_reviews_per_day_limit_caps_review_queue_and_dashboard_summary(self):
+        deck_id = models.execute('INSERT INTO decks(name, new_per_day, reviews_per_day) VALUES (?, ?, ?)',
+                                 ('Лимит обзоров', 0, 1))
+        past = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d %H:%M:%S')
+        c1 = models.execute(
+            'INSERT INTO cards(deck_id, question, answer, state, due_at, interval_days) VALUES (?, ?, ?, 2, ?, 5)',
+            (deck_id, 'Q1', 'A1', past),
+        )
+        models.execute(
+            'INSERT INTO cards(deck_id, question, answer, state, due_at, interval_days) VALUES (?, ?, ?, 2, ?, 5)',
+            (deck_id, 'Q2', 'A2', past),
+        )
+        self.assertEqual(len(models.due_cards(deck_id)), 1)
+        self.assertEqual(models.anki_today_summary()['ready'], 1)
+        self.client.post(f'/anki/{c1}/review', data={'rating': '3'})
+        self.assertEqual(len(models.due_cards(deck_id)), 0)
+        self.assertEqual(models.anki_today_summary()['ready'], 0)
+        self.assertEqual(models.anki_today_summary()['answered_today'], 1)
+
+    def test_report_rejects_future_date_and_theme_toggles_cleanly(self):
+        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        self.client.post('/report/submit', data={'date': tomorrow, 'mark': '1', 'recipient': 'Я'})
+        self.assertFalse(models.query('SELECT * FROM reports WHERE date = ?', (tomorrow,)))
+
+        self.assertEqual(models.get_setting('theme'), 'dark')
+        self.client.post('/settings/theme', data={'next': '/'})
+        self.assertEqual(models.get_setting('theme'), 'light')
+        self.client.post('/settings/theme', data={'next': '/'})
+        self.assertEqual(models.get_setting('theme'), 'dark')
+
+    def test_dashboard_metrics_7_30_90_and_weekly_planned_load(self):
+        today = date.today()
+        habit_id = models.execute('INSERT INTO habits(name) VALUES (?)', ('Практика',))
+        models.execute('INSERT INTO calendar_blocks(weekday, time, duration, title, priority) VALUES (?, ?, ?, ?, ?)',
+                       (0, '09:00', 90, 'Блок A', 'A'))
+        models.execute('INSERT INTO calendar_blocks(weekday, time, duration, title, priority) VALUES (?, ?, ?, ?, ?)',
+                       (2, '11:00', 30, 'Блок B', 'B'))
+        models.execute('INSERT INTO habit_marks(date, habit_id, mark) VALUES (?, ?, 1)', (today.isoformat(), habit_id))
+        models.execute('INSERT INTO habit_marks(date, habit_id, mark) VALUES (?, ?, 0)',
+                       ((today - timedelta(days=15)).isoformat(), habit_id))
+        models.execute('INSERT INTO habit_marks(date, habit_id, mark) VALUES (?, ?, 1)',
+                       ((today - timedelta(days=45)).isoformat(), habit_id))
+
+        self.assertEqual(models.period_metrics(7)['percent'], 100.0)
+        self.assertEqual(models.period_metrics(30)['percent'], 50.0)
+        self.assertEqual(models.period_metrics(90)['percent'], 66.7)
+        load = models.weekly_planned_load()
+        self.assertEqual(load['total_hours'], 2.0)
+        self.assertEqual(load['by_priority_hours']['A'], 1.5)
+        self.assertEqual(load['by_priority_hours']['B'], 0.5)
+        page = self.client.get('/').get_data(as_text=True)
+        self.assertIn('Динамика за 7 / 30 / 90 дней', page)
+        self.assertIn('2.0 ч', page)
 
     def upload(self, wb):
         content = io.BytesIO()
@@ -309,6 +419,46 @@ class MigrationTests(unittest.TestCase):
         conn.commit()
         conn.close()
 
+    def old_cards_table(self):
+        """База версии 1: у карточек ещё нет колонок состояния планировщика."""
+        conn = models.get_db()
+        conn.executescript(
+            "CREATE TABLE cards ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " question TEXT NOT NULL,"
+            " answer TEXT NOT NULL,"
+            " ease_factor REAL DEFAULT 2.5,"
+            " interval_days REAL DEFAULT 0,"
+            " repetitions INTEGER DEFAULT 0,"
+            " due_date TEXT DEFAULT '',"
+            " last_reviewed TEXT DEFAULT '');"
+            "INSERT INTO cards(question, answer, due_date, repetitions, interval_days)"
+            " VALUES ('Вопрос', 'Ответ', '2026-01-05', 4, 12);"
+        )
+        conn.commit()
+        conn.close()
+
+    def test_working_migrations_pass_on_a_database_with_old_cards_table(self):
+        """Настоящая схема и настоящие шаги на базе, где cards без state.
+
+        Индекс по `cards(state, due_at)` нельзя создавать до миграции: на
+        такой базе он падал с «no such column: state», и журнал не запускался.
+        """
+        self.old_cards_table()
+        models.init_db()
+        models.init_db()  # повторный запуск безопасен
+        conn = models.get_db()
+        self.assertIn('state', models.columns(conn, 'cards'))
+        self.assertIn('due_at', models.columns(conn, 'cards'))
+        self.assertEqual(models.schema_version(conn), models.SCHEMA_VERSION)
+        conn.close()
+        card = models.query_one('SELECT * FROM cards')
+        # Старый срок переносится, карточка считается бывшей в обороте.
+        self.assertEqual(card['due_at'], '2026-01-05 00:00:00')
+        self.assertEqual(card['due_date'], '2026-01-05')
+        self.assertEqual(card['state'], models.anki.REVIEW)
+        self.assertEqual(card['interval_days'], 12)
+
     def test_fresh_database_records_schema_version(self):
         models.init_db()
         conn = models.get_db()
@@ -344,6 +494,124 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(models.schema_version(conn), 0)
         self.assertEqual(models.query_one('SELECT sleep_hours FROM recovery_markers')['sleep_hours'], 7.5)
         conn.close()
+
+
+class DeckApiTests(unittest.TestCase):
+    """Экран карточек: загрузка колоды, ответ и настройки колоды через маршруты."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
+        self.addCleanup(directory.cleanup)
+        database = patch.object(models, 'DB_PATH', str(Path(directory.name) / 'anki.db'))
+        database.start()
+        self.addCleanup(database.stop)
+        models.init_db()
+        self.client = testing.client()
+
+    def upload(self, content, name='deck.apkg'):
+        return self.client.post('/anki/import', data={'file': (io.BytesIO(content), name)},
+                                content_type='multipart/form-data', follow_redirects=True)
+
+    def simple_package(self, rows=2):
+        """Настоящий .apkg с карточками Basic, собранный как в Anki."""
+        import test_anki_import as fixtures
+        notes = [fixtures.note(index, fixtures.MODEL_BASIC, [f'Вопрос {index}', f'Ответ {index}'])
+                 for index in range(1, rows + 1)]
+        cards = [fixtures.card(100 + index, index, deck=fixtures.DECK_LANG)
+                 for index in range(1, rows + 1)]
+        return fixtures.package(fixtures.collection(notes, cards))
+
+    def test_page_is_empty_without_decks(self):
+        page = self.client.get('/anki').get_data(as_text=True)
+        self.assertIn('Сейчас повторять нечего', page)
+        self.assertIn('Загрузить колоду Anki', page)
+
+    def test_upload_creates_deck_and_cards(self):
+        response = self.upload(self.simple_package(3))
+        page = response.get_data(as_text=True)
+        self.assertIn('Загружено карточек: 3', page)
+        self.assertIn('Японский::Кана', page)
+        self.assertEqual(models.query_one('SELECT COUNT(*) AS c FROM cards')['c'], 3)
+
+    def test_repeated_upload_does_not_double_cards(self):
+        content = self.simple_package(2)
+        self.upload(content)
+        page = self.upload(content).get_data(as_text=True)
+        self.assertIn('Пропущено повторов: 2', page)
+        self.assertEqual(models.query_one('SELECT COUNT(*) AS c FROM cards')['c'], 2)
+
+    def test_broken_file_is_reported_and_nothing_is_saved(self):
+        response = self.upload(b'not a deck', 'deck.apkg')
+        self.assertIn('alert-danger', response.get_data(as_text=True))
+        self.assertFalse(models.query('SELECT * FROM decks'))
+
+    def test_review_moves_card_along_learning_steps(self):
+        self.upload(self.simple_package(1))
+        card = models.query_one('SELECT * FROM cards')
+        first = self.client.post(f'/anki/{card["id"]}/review', data={'rating': '3'}).get_json()
+        self.assertTrue(first['ok'])
+        self.assertEqual(first['state'], 1)  # шаг обучения, а не интервал в днях
+        self.assertEqual(first['label'], '10 мин')
+        second = self.client.post(f'/anki/{card["id"]}/review', data={'rating': '3'}).get_json()
+        self.assertEqual(second['state'], 2)  # выпуск в обзор
+        self.assertEqual(second['interval_days'], 1)
+        self.assertEqual(models.query_one('SELECT COUNT(*) AS c FROM card_reviews')['c'], 2)
+
+    def test_review_rejects_unknown_rating_and_unknown_card(self):
+        self.upload(self.simple_package(1))
+        card = models.query_one('SELECT * FROM cards')
+        self.assertEqual(self.client.post(f'/anki/{card["id"]}/review',
+                                          data={'rating': '5'}).status_code, 400)
+        self.assertEqual(self.client.post('/anki/999/review', data={'rating': '3'}).status_code, 404)
+
+    def test_old_quality_scale_is_still_accepted(self):
+        self.upload(self.simple_package(1))
+        card = models.query_one('SELECT * FROM cards')
+        result = self.client.post(f'/anki/{card["id"]}/review', data={'quality': '5'}).get_json()
+        self.assertEqual(result['rating'], 4)  # «Легко» из прежней шкалы 0–5
+
+    def test_new_cards_stop_at_daily_limit(self):
+        self.upload(self.simple_package(3))
+        deck = models.query_one('SELECT * FROM decks')
+        self.client.post(f'/anki/deck/{deck["id"]}/settings', data={'new_per_day': '1'})
+        self.assertEqual(len(models.due_cards()), 1)
+        page = self.client.get('/anki').get_data(as_text=True)
+        self.assertIn('<span data-anki-position>1</span> / 1', page)
+        # Счётчик колоды тоже не обещает больше, чем доступно сегодня.
+        self.assertIn('1 новых', page)
+
+    def test_deck_settings_are_validated(self):
+        self.upload(self.simple_package(1))
+        deck = models.query_one('SELECT * FROM decks')
+        self.client.post(f'/anki/deck/{deck["id"]}/settings',
+                         data={'learn_steps': '5, 30, мусор', 'graduating_interval': '0',
+                               'interval_modifier': '99'})
+        row = models.query_one('SELECT * FROM decks')
+        self.assertEqual(row['learn_steps'], '5 30')
+        self.assertEqual(row['graduating_interval'], 1)  # нижняя граница
+        self.assertEqual(row['interval_modifier'], 5.0)  # верхняя граница
+
+    def test_deleting_deck_removes_its_cards_and_reviews(self):
+        self.upload(self.simple_package(2))
+        card = models.query_one('SELECT * FROM cards')
+        self.client.post(f'/anki/{card["id"]}/review', data={'rating': '3'})
+        deck = models.query_one('SELECT * FROM decks')
+        self.client.post(f'/anki/deck/{deck["id"]}/delete')
+        self.assertFalse(models.query('SELECT * FROM decks'))
+        self.assertFalse(models.query('SELECT * FROM cards'))
+        self.assertFalse(models.query('SELECT * FROM card_reviews'))
+
+    def test_manual_card_goes_to_the_default_deck(self):
+        self.client.post('/anki/add', data={'question': '2+2', 'answer': '4'})
+        card = models.query_one('SELECT * FROM cards')
+        self.assertEqual(card['state'], 0)
+        self.assertEqual(models.query_one('SELECT name FROM decks')['name'], models.DEFAULT_DECK)
+
+    def test_card_needs_both_sides(self):
+        response = self.client.post('/anki/add', data={'question': 'Только вопрос', 'answer': ' '},
+                                    follow_redirects=True)
+        self.assertIn('alert-danger', response.get_data(as_text=True))
+        self.assertFalse(models.query('SELECT * FROM cards'))
 
 
 if __name__ == '__main__':

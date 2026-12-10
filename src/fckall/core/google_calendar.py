@@ -15,7 +15,7 @@ import certifi
 from icalendar import Calendar
 import recurring_ical_events
 
-import models
+from fckall.core import models
 
 PAST_DAYS = 28
 FUTURE_DAYS = 35

@@ -1,30 +1,45 @@
 {% extends "base.html" %}
-{% block title %}Трекер привычек — Супер-дисциплина{% endblock %}
+{% block title %}Трекер привычек — F#CK ALL{% endblock %}
 {% block content %}
-<h1 class="page-title">Трекер привычек</h1>
-<p class="page-subtitle">Отмечайте сразу после выполнения: ✔ — выполнено, ✘ — пропуск с причиной. Сегодняшняя дата идёт первой.</p>
+<header class="page-head">
+    <div>
+        <p class="eyebrow">Ежедневный цикл</p>
+        <h1 class="page-title">Трекер привычек</h1>
+        <p class="page-subtitle">Отмечайте сразу после выполнения: ✔ — выполнено (норма или минимум), ✘ — пропуск с фактической причиной. Сегодняшняя дата идёт первой.</p>
+    </div>
+    <a class="btn btn-ghost" href="{{ url_for('skip_protocol') }}">Протокол пропуска →</a>
+</header>
 
 <div class="card">
     <h3>Добавить привычку</h3>
     <form method="post" action="{{ url_for('tracker_habit_add') }}">
         {{ csrf_field() }}
         <div class="form-row mb-2">
-            <div><label class="form-label" for="habitName">Название привычки *</label><input class="form-control" id="habitName" name="name" required></div>
+            <div>
+                <label class="form-label" for="habitName">Название привычки *</label>
+                <input class="form-control" id="habitName" name="name" placeholder="Например: Учёба — 1 блок или Спорт — минимум" required>
+            </div>
             <div>
                 <label class="form-label" for="habitGoal">Связанная цель</label>
                 <select class="form-select" id="habitGoal" name="goal_id">
-                    <option value="">— нет —</option>
+                    <option value="">— без привязки —</option>
                     {% for g in get_goals() %}<option value="{{ g['id'] }}">{{ g['goal'] }}</option>{% endfor %}
                 </select>
             </div>
         </div>
-        <button class="btn btn-primary" type="submit">Добавить</button>
+        <button class="btn btn-primary" type="submit">Добавить привычку</button>
     </form>
 </div>
 
 {% if habits %}
 <div class="card">
-    <h3 id="tracker-heading">Последние 7 дней</h3>
+    <div class="section-heading">
+        <div>
+            <p class="eyebrow">Таблица отметок</p>
+            <h2 id="tracker-heading">Последние 7 дней</h2>
+        </div>
+        <span class="small muted">Нажмите на клетку, чтобы поставить или изменить отметку</span>
+    </div>
     <div class="table-responsive" tabindex="0" role="region" aria-labelledby="tracker-heading">
     <table class="table tracker-table">
         <thead>
@@ -33,13 +48,22 @@
                 {% for d in days|reverse %}
                 <th scope="col" class="small{{ ' is-today' if loop.first else '' }}">{{ 'Сегодня · ' if loop.first else '' }}{{ d[8:10] }}.{{ d[5:7] }}</th>
                 {% endfor %}
+                <th scope="col">Нед / 30д</th>
                 <th scope="col">Действия</th>
             </tr>
         </thead>
         <tbody>
             {% for h in habits %}
-            <tr>
-                <th scope="row">{{ h['name'] }}</th>
+            {% set st = week_stats.get(h['id']) %}
+            <tr class="{{ 'habit-paused' if not h['active'] else '' }}">
+                <th scope="row">
+                    <div>{{ h['name'] }}{% if not h['active'] %} <span class="badge badge-muted">Пауза</span>{% endif %}</div>
+                    {% if h['goal_name'] %}
+                    <div class="small muted" style="font-weight:400;">
+                        <span class="badge badge-{{ h['goal_rank'] or 'B' }}">{{ h['goal_rank'] or '•' }}</span> {{ h['goal_name'] }}
+                    </div>
+                    {% endif %}
+                </th>
                 {% for d in days|reverse %}
                 {% set m = mark_map.get((h['id'], d)) %}
                 <td class="{{ 'is-today' if loop.first else '' }}">
@@ -52,47 +76,65 @@
                     </button>
                 </td>
                 {% endfor %}
+                <td class="small" style="text-align:center; white-space:nowrap;">
+                    {% if st and st.percent is not none %}
+                    <strong>{{ '%.0f%%' % st.percent }}</strong>
+                    {% else %}—{% endif %}
+                    <span class="muted">/ {{ ('%.0f%%' % st.percent_30d) if st and st.percent_30d is not none else '—' }}</span>
+                </td>
                 <td>
-                    <form method="post" action="{{ url_for('tracker_habit_delete', habit_id=h['id']) }}" data-confirm="Удалить привычку «{{ h['name'] }}» и все её отметки?">
-                        {{ csrf_field() }}
-                        <button class="btn btn-sm btn-danger" type="submit">Удалить</button>
-                    </form>
+                    <div class="flex" style="justify-content:center; gap:6px;">
+                        <form method="post" action="{{ url_for('tracker_habit_toggle', habit_id=h['id']) }}">
+                            {{ csrf_field() }}
+                            <button class="btn btn-sm btn-ghost mt-0" type="submit" title="{{ 'Поставить на паузу' if h['active'] else 'Вернуть в активные' }}">
+                                {{ 'Пауза' if h['active'] else 'Возобновить' }}
+                            </button>
+                        </form>
+                        <form method="post" action="{{ url_for('tracker_habit_delete', habit_id=h['id']) }}" data-confirm="Удалить привычку «{{ h['name'] }}» и все её отметки?">
+                            {{ csrf_field() }}
+                            <button class="btn btn-sm btn-danger mt-0" type="submit">Удалить</button>
+                        </form>
+                    </div>
                 </td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
     </div>
-    <p class="small muted">Нажмите на ячейку, чтобы отметить ✔/✘. При ✘ укажите причину.</p>
+    <p class="small muted mt-2 mb-0">✔ засчитывается и за полную норму, и за минимум в трудный день. При ✘ укажите одну фактическую причину без самооценки.</p>
 </div>
 {% else %}
 <div class="card">
-    <p class="muted">Привычек пока нет. Добавьте первую привычку (например, «IT — 2 часа», «Спорт — тренировка»).</p>
+    <p class="muted mb-0">Привычек пока нет. Добавьте первую привычку (например, «IT — 2 часа», «Спорт — тренировка»).</p>
 </div>
 {% endif %}
 
 <!-- Модальное окно отметки -->
-<div class="modal" id="markModal" tabindex="-1" aria-hidden="true" aria-labelledby="markModalTitle" data-save-url="{{ url_for('tracker_mark') }}">
-    <div class="modal-dialog">
-        <div class="modal-content" style="background:var(--panel); color:var(--text);">
-            <div class="modal-header" style="border-color:var(--border);">
+<div class="modal fade" id="markModal" tabindex="-1" aria-hidden="true" aria-labelledby="markModalTitle" data-save-url="{{ url_for('tracker_mark') }}">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
                 <h5 class="modal-title" id="markModalTitle">Отметить выполнение</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
             <div class="modal-body">
                 <div class="flex mb-2">
-                    <label class="flex"><input type="radio" name="markValue" id="markDone" value="1" checked> ✔ Выполнено</label>
-                    <label class="flex"><input type="radio" name="markValue" id="markMiss" value="0"> ✘ Пропуск</label>
+                    <label class="check-row"><input type="radio" name="markValue" id="markDone" value="1" checked> ✔ Выполнено</label>
+                    <label class="check-row"><input type="radio" name="markValue" id="markMiss" value="0"> ✘ Пропуск</label>
                 </div>
                 <div id="reasonRow" style="display:none;">
                     <label class="form-label" for="markReason">Причина пропуска (факт, не оценка)</label>
-                    <input class="form-control" id="markReason" maxlength="500" placeholder="Не начал / Нет сил / Забыл…">
+                    <input class="form-control" id="markReason" list="skipReasonsList" maxlength="500" placeholder="Не начал / Нет сил / Забыл…">
+                    <datalist id="skipReasonsList">
+                        {% for r in skip_reasons %}<option value="{{ r }}">{% endfor %}
+                    </datalist>
+                    <p class="small muted mt-2 mb-0">Нужно вернуть ритм? <a href="{{ url_for('skip_protocol') }}">Открыть протокол пропуска →</a></p>
                 </div>
                 <p class="mark-error small" id="markError" role="alert" hidden></p>
             </div>
-            <div class="modal-footer" style="border-color:var(--border);">
-                <button type="button" class="btn btn-ghost" data-bs-dismiss="modal">Отмена</button>
-                <button type="button" class="btn btn-primary" id="saveMark">Сохранить</button>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost mt-0" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn btn-primary mt-0" id="saveMark">Сохранить</button>
             </div>
         </div>
     </div>

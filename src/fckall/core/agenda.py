@@ -2,8 +2,8 @@
 
 from datetime import datetime, time, timedelta, timezone
 
-import google_calendar
-import models
+from fckall.core import google_calendar
+from fckall.core import models
 
 UTC = timezone.utc
 

@@ -1,7 +1,7 @@
 """Общие помощники тестов: клиент, который ведёт себя как открытая страница."""
 from flask.testing import FlaskClient
 
-from app import app
+from fckall.web.app import app
 
 
 class JournalClient(FlaskClient):

@@ -1,0 +1,300 @@
+/* Тема Gruvbox и адаптивная полноширинная вёрстка F#CK ALL TUI (от 80x24) */
+
+Screen {
+    background: $background;
+    color: $foreground;
+    layout: vertical;
+}
+
+/* --- Верхняя 2-строчная навигация --- */
+#top-bar {
+    dock: top;
+    height: 2;
+    background: $surface;
+    border-bottom: none;
+}
+
+#top-groups-row {
+    height: 1;
+    background: $panel;
+    color: $foreground;
+    padding: 0 1;
+}
+
+#top-sections-row {
+    height: 1;
+    background: $surface;
+    color: $text-muted;
+    padding: 0 1;
+}
+
+#reminder-banner {
+    height: auto;
+    background: $warning;
+    color: $background;
+    padding: 0 1;
+    text-style: bold;
+    display: none;
+}
+
+#reminder-banner.visible {
+    display: block;
+}
+
+/* --- Рабочая область (полноширинная) --- */
+#workspace {
+    width: 100%;
+    height: 1fr;
+    padding: 0 1;
+}
+
+#workspace > * {
+    width: 100%;
+    height: 100%;
+}
+
+/* --- Нижняя динамическая строка клавиш --- */
+#footer-bar {
+    dock: bottom;
+    height: 1;
+    background: $panel;
+    color: $foreground;
+    padding: 0 1;
+}
+
+/* --- Общие панели и карточки --- */
+.panel-box {
+    border: round $border;
+    background: $surface;
+    padding: 0 1;
+    margin-bottom: 1;
+    height: auto;
+}
+
+.panel-box-title {
+    color: $primary;
+    text-style: bold;
+}
+
+.section-header {
+    height: auto;
+    color: $accent;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+.muted {
+    color: $text-muted;
+}
+
+.ok-text {
+    color: $success;
+    text-style: bold;
+}
+
+.warn-text {
+    color: $warning;
+    text-style: bold;
+}
+
+.err-text {
+    color: $error;
+    text-style: bold;
+}
+
+.kpi-row {
+    layout: horizontal;
+    height: auto;
+    margin-bottom: 1;
+}
+
+.kpi-card {
+    width: 1fr;
+    height: auto;
+    border: round $border;
+    background: $surface;
+    padding: 0 1;
+    margin-right: 1;
+}
+
+.kpi-card:last-child {
+    margin-right: 0;
+}
+
+.two-col {
+    layout: horizontal;
+    height: auto;
+}
+
+.two-col > .col-left {
+    width: 1fr;
+    margin-right: 1;
+}
+
+.two-col > .col-right {
+    width: 1fr;
+}
+
+.toolbar {
+    layout: horizontal;
+    height: auto;
+    margin-bottom: 1;
+}
+
+.toolbar Button {
+    margin-right: 1;
+    min-width: 10;
+    height: 1;
+    border: none;
+    background: $panel;
+    color: $foreground;
+}
+
+.toolbar Button:hover,
+.toolbar Button:focus {
+    background: $primary;
+    color: $background;
+    text-style: bold;
+}
+
+Button.primary-btn {
+    background: $primary;
+    color: $background;
+    text-style: bold;
+}
+
+Button.danger-btn {
+    background: $error;
+    color: $background;
+    text-style: bold;
+}
+
+DataTable {
+    height: auto;
+    max-height: 16;
+    background: $surface;
+    border: round $border;
+    margin-bottom: 1;
+}
+
+DataTable > .datatable--header {
+    background: $panel;
+    color: $primary;
+    text-style: bold;
+}
+
+DataTable > .datatable--cursor {
+    background: $primary;
+    color: $background;
+    text-style: bold;
+}
+
+Input, TextArea, Select {
+    background: $background;
+    color: $foreground;
+    border: round $border;
+}
+
+Input:focus, TextArea:focus, Select:focus {
+    border: round $primary;
+}
+
+/* --- Модальные окна --- */
+ModalScreen {
+    align: center middle;
+    background: $background 75%;
+}
+
+.modal-card {
+    width: 72;
+    max-width: 96%;
+    max-height: 92%;
+    background: $surface;
+    border: heavy $primary;
+    padding: 1 2;
+    height: auto;
+}
+
+.modal-title {
+    color: $accent;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+.modal-actions {
+    layout: horizontal;
+    height: auto;
+    margin-top: 1;
+    align-horizontal: right;
+}
+
+.modal-actions Button {
+    margin-left: 1;
+}
+
+/* --- Заставка --- */
+#splash-box {
+    width: 68;
+    max-width: 96%;
+    border: double $primary;
+    background: $surface;
+    padding: 1 2;
+    height: auto;
+    align: center middle;
+}
+
+#splash-logo-wrap {
+    width: 100%;
+    height: auto;
+    align: center middle;
+}
+
+#splash-logo {
+    color: $accent;
+    text-style: bold;
+    width: auto;
+    text-align: left;
+}
+
+#splash-sub {
+    color: $secondary;
+    text-align: center;
+    margin-top: 1;
+}
+
+#splash-db {
+    color: $text-muted;
+    text-align: center;
+    margin-top: 1;
+}
+
+#splash-hint {
+    color: $primary;
+    text-align: center;
+    margin-top: 1;
+    text-style: bold;
+}
+
+/* --- Адаптация под узкие экраны (80x24) --- */
+Screen.compact .kpi-row {
+    layout: vertical;
+}
+
+Screen.compact .kpi-card {
+    width: 100%;
+    margin-right: 0;
+    margin-bottom: 1;
+}
+
+Screen.compact .two-col {
+    layout: vertical;
+}
+
+Screen.compact .two-col > .col-left {
+    margin-right: 0;
+}
+
+Screen.compact .modal-card {
+    width: 76;
+    padding: 0 1;
+}

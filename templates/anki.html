@@ -1,71 +1,203 @@
 {% extends "base.html" %}
-{% block title %}Anki / вспоминание — Супер-дисциплина{% endblock %}
+{% block title %}Карточки Anki — F#CK ALL{% endblock %}
 {% block content %}
-<h1 class="page-title">Anki / вспоминание</h1>
-<p class="page-subtitle">Карточки Q&A, интервальное повторение (SM-2). 10–15 минут в день. Сначала отвечайте по памяти, потом сверяйтесь.</p>
+<header class="page-head">
+    <div>
+        <p class="eyebrow">Вспоминание</p>
+        <h1 class="page-title">Карточки</h1>
+        <p class="page-subtitle">Планировщик Anki: шаги обучения, выпуск в обзор, ease-фактор и переучивание после забывания. Сначала ответьте по памяти — потом сверяйтесь.</p>
+    </div>
+    {% if queue %}
+    <div class="stat-cluster">
+        <div class="stat"><strong>{{ due_count }}</strong><span>к ответу</span></div>
+        <div class="stat"><strong>{{ total_cards }}</strong><span>всего</span></div>
+    </div>
+    {% endif %}
+</header>
 
-<div class="card">
-    <h3>Новая карточка</h3>
-    <form method="post" action="{{ url_for('anki_add') }}">
-        {{ csrf_field() }}
-        <div class="form-row mb-2">
-            <div><label class="form-label">Вопрос *</label><input class="form-control" name="question" required></div>
-            <div><label class="form-label">Ответ *</label><input class="form-control" name="answer" required></div>
+{% if queue %}
+<section class="study" data-anki-session aria-label="Сеанс повторения">
+    <div class="study-bar">
+        <span class="study-progress"><span data-anki-position>1</span> / {{ queue|length }}</span>
+        <span class="study-state" data-anki-state>{{ state_labels[queue[0]['state']] }}</span>
+    </div>
+    <div id="studyToast" class="study-toast is-hidden" role="status" aria-live="polite"></div>
+    {% for card in queue %}
+    <article class="study-card{% if not loop.first %} is-hidden{% endif %}"
+             data-card="{{ card['id'] }}" data-state="{{ card['state'] }}"
+             data-state-label="{{ state_labels[card['state']] }}">
+        <p class="study-question">{{ card['question'] }}</p>
+        <button class="btn btn-primary study-reveal" type="button" data-reveal>Показать ответ</button>
+        <div class="study-back is-hidden">
+            {% if card['answer'] %}<p class="study-answer">{{ card['answer'] }}</p>{% endif %}
+            {% if card['tags'] %}<p class="study-tags">{{ card['tags'] }}</p>{% endif %}
+            <div class="study-rating" role="group" aria-label="Насколько легко вспомнили">
+                {% for rating in ratings %}
+                <button class="rate rate-{{ rating }}" type="button" data-rate="{{ rating }}"
+                        title="{{ rating_hints[rating] }}">
+                    <span class="rate-label">{{ rating_labels[rating] }}</span>
+                    <small class="rate-interval">{{ card['previews'].get(rating, '') }}</small>
+                </button>
+                {% endfor %}
+            </div>
+            <p class="study-hint">Клавиши 1–4 выбирают оценку, пробел открывает ответ.</p>
+            <form method="post" action="{{ url_for('anki_delete', card_id=card['id']) }}"
+                  data-confirm="Удалить эту карточку? Отменить нельзя.">
+                {{ csrf_field() }}
+                <button class="btn btn-quiet" type="submit">Удалить карточку</button>
+            </form>
         </div>
-        <button class="btn btn-primary" type="submit">Добавить карточку</button>
-    </form>
+    </article>
+    {% endfor %}
+    <div class="study-done is-hidden">
+        <p class="study-done-title">На сегодня всё.</p>
+        <p class="muted">Следующие карточки придут в свой срок. Можно закрыть раздел — возвращаться сюда чаще, чем нужно, не обязательно.</p>
+        <a class="btn btn-ghost" href="{{ url_for('anki') }}">К списку колод</a>
+    </div>
+</section>
+{% else %}
+<section class="card empty-state">
+    <p class="empty-title">Сейчас повторять нечего.</p>
+    <p class="muted">Новые карточки появятся по расписанию, а пока можно загрузить колоду из Anki или добавить карточку вручную.</p>
+</section>
+{% endif %}
+
+<div class="grid-two">
+    <section class="card">
+        <h2 id="decks">Колоды</h2>
+        {% if decks %}
+        <ul class="deck-list">
+            {% for item in decks %}
+            <li class="deck-item{% if deck_id == item['id'] %} is-current{% endif %}">
+                <a class="deck-link" href="{{ url_for('anki', deck=item['id']) }}">
+                    <span class="deck-name">{{ item['name'] }}</span>
+                    <span class="deck-counts">
+                        <span title="Новые">{{ item['totals']['new'] }} новых</span>
+                        <span title="В обучении">{{ item['totals']['learning'] }} учатся</span>
+                        <span title="К повторению">{{ item['totals']['due'] }} к ответу</span>
+                    </span>
+                </a>
+                <form method="post" action="{{ url_for('anki_deck_delete', deck_id=item['id']) }}"
+                      data-confirm="Удалить колоду «{{ item['name'] }}» вместе с карточками?">
+                    {{ csrf_field() }}
+                    <button class="btn btn-quiet" type="submit" aria-label="Удалить колоду {{ item['name'] }}">Удалить</button>
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="muted">Колод пока нет. Загрузите файл Anki или добавьте первую карточку.</p>
+        {% endif %}
+    </section>
+
+    <section class="card">
+        <h2 id="import">Загрузить колоду Anki</h2>
+        <p class="muted">Поддерживаются <code>.apkg</code>, <code>.colpkg</code>, <code>.anki2</code> и <code>.anki21</code>. Переносятся тексты карточек, теги и состояние повторений: срок, ease и число повторов. Картинки и звук не переносятся — колода остаётся текстовой.</p>
+        <form method="post" action="{{ url_for('anki_import') }}" enctype="multipart/form-data">
+            {{ csrf_field() }}
+            <label class="form-label" for="deck-file">Файл колоды</label>
+            <input class="form-control" id="deck-file" type="file" name="file"
+                   accept=".apkg,.colpkg,.anki2,.anki21" required>
+            <button class="btn btn-primary" type="submit">Загрузить</button>
+        </form>
+        <p class="small muted">Повторная загрузка того же файла не удваивает карточки: они опознаются по guid заметки.</p>
+    </section>
 </div>
 
-<div class="card">
-    <h3>Повторение ({{ due_count }} к повторению)</h3>
-    {% if due %}
-        {% for c in due %}
-        <div class="card anki-card" data-card="{{ c['id'] }}" style="background:var(--panel-2);">
-            <strong>{{ c['question'] }}</strong>
-            <div class="mt-2">
-                <button class="btn btn-sm btn-ghost" type="button" onclick="showAnkiAnswer(this)">Показать ответ</button>
-            </div>
-            <div class="anki-answer mt-2" style="display:none;">
-                <p class="mb-2">{{ c['answer'] }}</p>
-                <div class="anki-rating flex wrap" style="display:none;">
-                    <button class="btn btn-sm btn-danger" onclick="rateCard({{ c['id'] }}, 0)">Снова (0)</button>
-                    <button class="btn btn-sm btn-ghost" onclick="rateCard({{ c['id'] }}, 3)">Трудно (3)</button>
-                    <button class="btn btn-sm btn-success" onclick="rateCard({{ c['id'] }}, 4)">Хорошо (4)</button>
-                    <button class="btn btn-sm btn-primary" onclick="rateCard({{ c['id'] }}, 5)">Легко (5)</button>
+<div class="grid-two">
+    <section class="card">
+        <h2 id="new-card">Своя карточка</h2>
+        <form method="post" action="{{ url_for('anki_add') }}">
+            {{ csrf_field() }}
+            <label class="form-label" for="card-question">Вопрос</label>
+            <textarea class="form-control" id="card-question" name="question" rows="2" required></textarea>
+            <label class="form-label" for="card-answer">Ответ</label>
+            <textarea class="form-control" id="card-answer" name="answer" rows="2" required></textarea>
+            <label class="form-label" for="card-deck">Колода</label>
+            <select class="form-control" id="card-deck" name="deck_id">
+                {% for item in decks %}
+                <option value="{{ item['id'] }}"{% if deck_id == item['id'] %} selected{% endif %}>{{ item['name'] }}</option>
+                {% endfor %}
+            </select>
+            <button class="btn btn-primary" type="submit">Добавить</button>
+        </form>
+    </section>
+
+    {% if deck %}
+    <section class="card">
+        <h2 id="deck-settings">Настройки колоды «{{ deck['name'] }}»</h2>
+        <form method="post" action="{{ url_for('anki_deck_settings', deck_id=deck['id']) }}">
+            {{ csrf_field() }}
+            <div class="field-grid">
+                <div>
+                    <label class="form-label" for="learn-steps">Шаги обучения, мин</label>
+                    <input class="form-control" id="learn-steps" name="learn_steps"
+                           value="{{ deck['learn_steps'] }}" placeholder="1 10">
+                </div>
+                <div>
+                    <label class="form-label" for="relearn-steps">Шаги переучивания, мин</label>
+                    <input class="form-control" id="relearn-steps" name="relearn_steps"
+                           value="{{ deck['relearn_steps'] }}" placeholder="10">
+                </div>
+                <div>
+                    <label class="form-label" for="graduating">Выпускной интервал, дн.</label>
+                    <input class="form-control" id="graduating" type="number" min="1" name="graduating_interval"
+                           value="{{ deck['graduating_interval'] }}">
+                </div>
+                <div>
+                    <label class="form-label" for="easy">«Легко» на новой, дн.</label>
+                    <input class="form-control" id="easy" type="number" min="1" name="easy_interval"
+                           value="{{ deck['easy_interval'] }}">
+                </div>
+                <div>
+                    <label class="form-label" for="modifier">Модификатор интервала</label>
+                    <input class="form-control" id="modifier" type="number" step="0.05" min="0.1" max="5"
+                           name="interval_modifier" value="{{ deck['interval_modifier'] }}">
+                </div>
+                <div>
+                    <label class="form-label" for="maximum">Максимум, дн.</label>
+                    <input class="form-control" id="maximum" type="number" min="1" name="maximum_interval"
+                           value="{{ deck['maximum_interval'] }}">
+                </div>
+                <div>
+                    <label class="form-label" for="new-per-day">Новых в день</label>
+                    <input class="form-control" id="new-per-day" type="number" min="0" name="new_per_day"
+                           value="{{ deck['new_per_day'] }}">
+                </div>
+                <div>
+                    <label class="form-label" for="reviews-per-day">Обзоров в день</label>
+                    <input class="form-control" id="reviews-per-day" type="number" min="1" name="reviews_per_day"
+                           value="{{ deck['reviews_per_day'] }}">
                 </div>
             </div>
-        </div>
-        {% endfor %}
-    {% else %}
-    <p class="muted">Карточек к повторению нет. Добавьте новые или подождите следующего интервала.</p>
+            <button class="btn btn-primary" type="submit">Сохранить</button>
+        </form>
+        <p class="small muted">Пустые шаги означают значения Anki по умолчанию: 1 → 10 минут и выпуск через день.</p>
+    </section>
     {% endif %}
 </div>
 
-<div class="card">
-    <h3>Все карточки ({{ cards|length }})</h3>
-    {% if cards %}
-    <table class="table">
-        <thead><tr><th>Вопрос</th><th>Ответ</th><th>Интервал</th><th>Повторения</th><th>Пора</th><th></th></tr></thead>
-        <tbody>
-            {% for c in cards %}
-            <tr>
-                <td>{{ c['question'] }}</td>
-                <td>{{ c['answer'] }}</td>
-                <td>{{ c['interval_days'] }} дн.</td>
-                <td>{{ c['repetitions'] }}</td>
-                <td>{{ c['due_date'] or '—' }}</td>
-                <td>
-                    <form method="post" action="{{ url_for('anki_delete', card_id=c['id']) }}">
-                        {{ csrf_field() }}
-                        <button class="btn btn-sm btn-danger" type="submit">Удалить</button>
-                    </form>
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    {% else %}
-    <p class="muted">Карточек пока нет.</p>
-    {% endif %}
-</div>
+{% if stats %}
+<section class="card">
+    <h2>Ответы за последние 30 дней</h2>
+    <ul class="spark-list">
+        {% for row in stats %}
+        <li>
+            <span class="spark-day">{{ row['day'][8:10] }}.{{ row['day'][5:7] }}</span>
+            <span class="spark-bar" style="--value: {{ row['total'] }}"></span>
+            <span class="spark-total">{{ row['total'] }}{% if row['again'] %} · снова {{ row['again'] }}{% endif %}</span>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+
+<section class="card">
+    <h2>Как это работает</h2>
+    <dl class="guide-definitions">
+        <dt>Шаги обучения</dt><dd>Новая карточка не уходит сразу на дни. «Хорошо» ведёт по шагам (1 мин → 10 мин → день), «Легко» выпускает сразу с интервалом 4 дня, «Трудно» оставляет на середине шага, «Снова» возвращает в начало.</dd>
+        <dt>Интервал обзора</dt><dd>«Хорошо» умножает интервал на ease-фактор (по умолчанию ×2,5), «Трудно» — на 1,2, «Легко» — на ease × 1,3. Каждый интервал растёт хотя бы на день и не превышает максимум колоды.</dd>
+        <dt>Забывание</dt><dd>«Снова» в обзоре снижает ease на 0,20 (не ниже 1,3) и отправляет карточку в переучивание с укороченным интервалом — прежний прогресс полностью не сгорает.</dd>
+    </dl>
+</section>
 {% endblock %}

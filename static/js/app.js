@@ -53,18 +53,50 @@ function csrfHeaders(extra) {
         error.hidden = true;
     }
 
+    function openForButton(button, forceMiss) {
+        if (save.disabled) { return; }
+        cell = button;
+        var titlePrefix = cell.dataset.habitName ? (cell.dataset.habitName + ' · ') :
+            ((cell.dataset.mark === '' ? 'Поставить отметку' : 'Изменить отметку') + ' · ');
+        document.getElementById('markModalTitle').textContent =
+            titlePrefix + cell.dataset.date.slice(8) + '.' + cell.dataset.date.slice(5, 7);
+        done.checked = forceMiss ? false : (cell.dataset.mark !== '0');
+        missed.checked = !done.checked;
+        reason.value = cell.dataset.reason || '';
+        syncReason();
+        modal.show(button);
+    }
+
     document.querySelectorAll('.tracker-cell').forEach(function (button) {
-        button.addEventListener('click', function () {
-            if (save.disabled) { return; }
-            cell = button;
-            document.getElementById('markModalTitle').textContent =
-                (cell.dataset.mark === '' ? 'Поставить отметку' : 'Изменить отметку') +
-                ' · ' + cell.dataset.date.slice(8) + '.' + cell.dataset.date.slice(5, 7);
-            done.checked = cell.dataset.mark !== '0';
-            missed.checked = !done.checked;
-            reason.value = cell.dataset.reason;
-            syncReason();
-            modal.show(button);
+        button.addEventListener('click', function () { openForButton(button, false); });
+    });
+    document.querySelectorAll('[data-mark-cell]').forEach(function (button) {
+        button.addEventListener('click', function () { openForButton(button, true); });
+    });
+
+    // Быстрая отметка ✔ с главной страницы в 1 клик
+    document.querySelectorAll('[data-quick-done]').forEach(function (button) {
+        button.addEventListener('click', async function () {
+            if (button.disabled) { return; }
+            button.disabled = true;
+            try {
+                var response = await fetch(dialog.dataset.saveUrl, {
+                    method: 'POST',
+                    headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({
+                        habit_id: Number(button.dataset.habitId),
+                        date: button.dataset.date,
+                        mark: 1,
+                        reason: ''
+                    })
+                });
+                var data = await response.json();
+                if (!data.ok) { throw new Error(data.error || 'Ошибка сохранения.'); }
+                window.location.reload();
+            } catch (err) {
+                window.alert(err.message || 'Не удалось сохранить отметку.');
+                button.disabled = false;
+            }
         });
     });
     done.addEventListener('change', syncReason);
@@ -106,32 +138,104 @@ document.addEventListener('submit', function (event) {
 });
 
 // ---------------------------------------------------------------------------
-// Anki / вспоминание
+// Карточки: сеанс повторения по планировщику Anki
 // ---------------------------------------------------------------------------
-function showAnkiAnswer(btn) {
-    var card = btn.closest('.anki-card');
-    card.querySelector('.anki-answer').style.display = 'block';
-    card.querySelector('.anki-rating').style.display = 'flex';
-    btn.style.display = 'none';
-}
+(function () {
+    var session = document.querySelector('[data-anki-session]');
+    if (!session) { return; }
+    var cards = Array.prototype.slice.call(session.querySelectorAll('.study-card'));
+    var done = session.querySelector('.study-done');
+    var position = session.querySelector('[data-anki-position]');
+    var stateLabel = session.querySelector('[data-anki-state]');
+    var index = 0;
+    var busy = false;
 
-function rateCard(cardId, quality) {
-    var body = new URLSearchParams();
-    body.append('quality', quality);
-    fetch('/anki/' + cardId + '/review', {
-        method: 'POST',
-        headers: csrfHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
-        body: body.toString()
-    }).then(function (r) { return r.json(); })
-      .then(function (data) {
-          if (data.ok) {
-              var card = document.querySelector('.anki-card[data-card="' + cardId + '"]');
-              if (card) { card.remove(); }
-              var dueCount = document.querySelectorAll('.anki-card').length;
-              if (dueCount === 0) { window.location.reload(); }
-          }
-      });
-}
+    function current() { return cards[index] || null; }
+
+    function reveal(card) {
+        card.querySelector('.study-back').classList.remove('is-hidden');
+        card.querySelector('[data-reveal]').classList.add('is-hidden');
+        var first = card.querySelector('[data-rate]');
+        if (first) { first.focus(); }
+    }
+
+    function show(next) {
+        if (!next) {
+            if (done) { done.classList.remove('is-hidden'); }
+            return;
+        }
+        next.classList.remove('is-hidden');
+        if (position) { position.textContent = String(index + 1); }
+        if (stateLabel) { stateLabel.textContent = next.dataset.stateLabel || ''; }
+    }
+
+    var toast = document.getElementById('studyToast');
+    var toastTimer = null;
+
+    function showToast(text) {
+        if (!toast || !text) { return; }
+        toast.textContent = text;
+        toast.classList.remove('is-hidden');
+        if (toastTimer) { clearTimeout(toastTimer); }
+        toastTimer = setTimeout(function () { toast.classList.add('is-hidden'); }, 2200);
+    }
+
+    function rate(card, rating) {
+        if (busy) { return; }
+        busy = true;
+        var cardId = card.dataset.card;
+        var body = new URLSearchParams();
+        body.append('rating', rating);
+        fetch('/anki/' + cardId + '/review', {
+            method: 'POST',
+            headers: csrfHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
+            body: body.toString()
+        }).then(function (response) { return response.json(); })
+          .then(function (data) {
+              if (!data.ok) { throw new Error(data.error || 'Не удалось сохранить ответ.'); }
+              if (data.interval) { showToast('Сохранено · повтор через ' + data.interval); }
+              card.remove();
+              cards.splice(index, 1);
+              show(current());
+          })
+          .catch(function (error) {
+              window.alert(error instanceof SyntaxError
+                  ? 'Не удалось сохранить ответ: сервер не ответил.'
+                  : error.message);
+          })
+          .then(function () { busy = false; });
+    }
+
+    session.addEventListener('click', function (event) {
+        var card = event.target.closest('.study-card');
+        if (!card) { return; }
+        if (event.target.closest('[data-reveal]')) { reveal(card); return; }
+        var button = event.target.closest('[data-rate]');
+        if (button) { rate(card, button.dataset.rate); }
+    });
+
+    document.addEventListener('keydown', function (event) {
+        var card = current();
+        if (!card || busy) { return; }
+        if (event.target.matches('input, textarea, select') || event.metaKey || event.ctrlKey) { return; }
+        if (event.key === ' ' || event.key === 'Enter') {
+            if (card.querySelector('.study-back').classList.contains('is-hidden')) {
+                event.preventDefault();
+                reveal(card);
+            }
+            return;
+        }
+        if (['1', '2', '3', '4'].indexOf(event.key) === -1) { return; }
+        if (card.querySelector('.study-back').classList.contains('is-hidden')) { return; }
+        event.preventDefault();
+        rate(card, event.key);
+    });
+
+    show(current());
+    cards.forEach(function (card) {
+        if (card !== current()) { card.classList.add('is-hidden'); }
+    });
+})();
 
 // ---------------------------------------------------------------------------
 // Дыхание в протоколе пропуска
@@ -334,6 +438,125 @@ function drawBarChart(canvasId, labels, values) {
 
     window.setInterval(updateSchedule, 60 * 1000);
     document.addEventListener('visibilitychange', updateSchedule);
+})();
+
+// ---------------------------------------------------------------------------
+// Режим выполнения / Сессия на главной (без шума, с ритуалом и минимумом)
+// ---------------------------------------------------------------------------
+(function () {
+    var modalEl = document.getElementById('sessionModal');
+    if (!modalEl) { return; }
+    var habitSelect = document.getElementById('sessionHabitSelect');
+    var ritualSelect = document.getElementById('sessionRitualSelect');
+    var ritualList = document.getElementById('sessionRitualList');
+    var minText = document.getElementById('sessionMinText');
+    var display = document.getElementById('sessionTimerDisplay');
+    var startBtn = document.getElementById('sessionStartBtn');
+    var resetBtn = document.getElementById('sessionResetBtn');
+    var finishBtn = document.getElementById('sessionFinishBtn');
+    var dataEl = document.getElementById('sessionRitualData');
+    var ritualMap = {};
+    try { ritualMap = dataEl ? JSON.parse(dataEl.textContent || '{}') : {}; } catch (e) { ritualMap = {}; }
+
+    var seconds = 0;
+    var timerId = null;
+
+    function renderTime() {
+        var mins = Math.floor(seconds / 60);
+        var secs = seconds % 60;
+        display.textContent = String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+    }
+
+    function stopTimer() {
+        if (timerId) {
+            clearInterval(timerId);
+            timerId = null;
+        }
+        startBtn.textContent = seconds > 0 ? 'Продолжить' : 'Старт';
+    }
+
+    if (habitSelect && minText) {
+        habitSelect.addEventListener('change', function () {
+            var opt = habitSelect.options[habitSelect.selectedIndex];
+            if (opt && opt.dataset.minimum) {
+                minText.textContent = opt.dataset.minimum;
+            }
+        });
+    }
+
+    if (ritualSelect && ritualList) {
+        ritualSelect.addEventListener('change', function () {
+            var steps = ritualMap[ritualSelect.value] || [];
+            ritualList.innerHTML = '';
+            if (!steps.length) {
+                ritualList.hidden = true;
+                return;
+            }
+            steps.forEach(function (step) {
+                var li = document.createElement('li');
+                var cb = document.createElement('input');
+                cb.type = 'checkbox';
+                var span = document.createElement('span');
+                span.textContent = step.text;
+                li.appendChild(cb);
+                li.appendChild(span);
+                ritualList.appendChild(li);
+            });
+            ritualList.hidden = false;
+        });
+    }
+
+    if (startBtn) {
+        startBtn.addEventListener('click', function () {
+            if (timerId) {
+                stopTimer();
+            } else {
+                timerId = setInterval(function () {
+                    seconds += 1;
+                    renderTime();
+                }, 1000);
+                startBtn.textContent = 'Пауза';
+            }
+        });
+    }
+
+    if (resetBtn) {
+        resetBtn.addEventListener('click', function () {
+            stopTimer();
+            seconds = 0;
+            renderTime();
+            startBtn.textContent = 'Старт';
+        });
+    }
+
+    if (finishBtn && habitSelect) {
+        finishBtn.addEventListener('click', async function () {
+            var hid = Number(habitSelect.value);
+            if (!hid) { return; }
+            finishBtn.disabled = true;
+            stopTimer();
+            try {
+                var response = await fetch('/tracker/mark', {
+                    method: 'POST',
+                    headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({
+                        habit_id: hid,
+                        date: finishBtn.dataset.date,
+                        mark: 1,
+                        reason: ''
+                    })
+                });
+                var data = await response.json();
+                if (!data.ok) { throw new Error(data.error || 'Не удалось сохранить.'); }
+                window.location.reload();
+            } catch (err) {
+                window.alert(err.message || 'Не удалось сохранить отметку.');
+                finishBtn.disabled = false;
+            }
+        });
+    }
+
+    modalEl.addEventListener('hidden.bs.modal', stopTimer);
 })();
 
 // Проверка времени напоминаний (мягкое уведомление в интерфейсе).
