@@ -21,20 +21,53 @@
         <span class="study-progress"><span data-anki-position>1</span> / {{ queue|length }}</span>
         <span class="study-state" data-anki-state>{{ state_labels[queue[0]['state']] }}</span>
     </div>
+    <div class="study-progress-track" aria-hidden="true"><span data-anki-progress style="width: {{ (1 / (queue|length)) * 100 }}%"></span></div>
     <div id="studyToast" class="study-toast is-hidden" role="status" aria-live="polite"></div>
     {% for card in queue %}
     <article class="study-card{% if not loop.first %} is-hidden{% endif %}"
              data-card="{{ card['id'] }}" data-state="{{ card['state'] }}"
              data-state-label="{{ state_labels[card['state']] }}">
-        <p class="study-question">{{ card['question'] }}</p>
+        <div class="anki-face anki-face-front">
+            {% if card.front.main %}<p class="study-question anki-lead">{{ card.front.main }}</p>{% endif %}
+            {% if card.front.extra %}
+            <div class="anki-front-extra">
+                {% for field in card.front.extra %}
+                <span class="anki-chip anki-chip-{{ field.kind }}">{{ field.value }}</span>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
         <button class="btn btn-primary study-reveal" type="button" data-reveal>Показать ответ</button>
         <div class="study-back is-hidden">
-            {% if card['answer'] %}<p class="study-answer">{{ card['answer'] }}</p>{% endif %}
+            {% if card.back.fields %}
+            <div class="anki-fields">
+                {% for field in card.back.fields %}
+                <div class="anki-field anki-field-{{ field.kind }}">
+                    {% if field.kind == 'translation' %}
+                    <p class="anki-translation">{{ field.value }}</p>
+                    {% elif field.kind == 'transcription' %}
+                    <p class="anki-transcription">{{ field.value }}</p>
+                    {% elif field.kind == 'context' %}
+                    <blockquote class="anki-context">{{ field.value }}</blockquote>
+                    {% elif field.kind == 'article' %}
+                    <p class="anki-article">{{ field.value }}</p>
+                    {% elif field.kind == 'synonyms' %}
+                    <p class="anki-synonyms">{{ field.value }}</p>
+                    {% elif field.kind == 'source' %}
+                    <p class="anki-source">{{ field.value }}</p>
+                    {% else %}
+                    <p class="anki-text">{{ field.value }}</p>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
             {% if card['tags'] %}<p class="study-tags">{{ card['tags'] }}</p>{% endif %}
             <div class="study-rating" role="group" aria-label="Насколько легко вспомнили">
                 {% for rating in ratings %}
                 <button class="rate rate-{{ rating }}" type="button" data-rate="{{ rating }}"
                         title="{{ rating_hints[rating] }}">
+                    <kbd>{{ rating }}</kbd>
                     <span class="rate-label">{{ rating_labels[rating] }}</span>
                     <small class="rate-interval">{{ card['previews'].get(rating, '') }}</small>
                 </button>

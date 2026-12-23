@@ -17,6 +17,25 @@ private enum ZoomLimits {
     static let step: CGFloat = 0.1
 }
 
+private extension NSToolbarItem.Identifier {
+    static let back = NSToolbarItem.Identifier("sd.back")
+    static let forward = NSToolbarItem.Identifier("sd.forward")
+    static let home = NSToolbarItem.Identifier("sd.home")
+    static let reload = NSToolbarItem.Identifier("sd.reload")
+    static let sleep = NSToolbarItem.Identifier("sd.sleep")
+    static let anki = NSToolbarItem.Identifier("sd.anki")
+}
+
+private enum Palette {
+    static let background = NSColor(calibratedRed: 0.027, green: 0.039, blue: 0.071, alpha: 1.0)
+    static let panel = NSColor(calibratedRed: 0.067, green: 0.102, blue: 0.169, alpha: 1.0)
+    static let panelBorder = NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.10)
+    static let accent = NSColor(calibratedRed: 0.541, green: 0.486, blue: 1.0, alpha: 1.0)
+    static let text = NSColor(calibratedRed: 0.945, green: 0.929, blue: 0.902, alpha: 1.0)
+    static let muted = NSColor(calibratedRed: 0.631, green: 0.655, blue: 0.722, alpha: 1.0)
+    static let faint = NSColor(calibratedRed: 0.459, green: 0.486, blue: 0.565, alpha: 1.0)
+}
+
 private struct ServerEndpoint {
     let port: Int
     let ownsProcess: Bool
@@ -338,7 +357,21 @@ finally:
     }
 }
 
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+private final class LoadingBackdropView: NSView {
+    override func makeBackingLayer() -> CALayer {
+        let layer = CAGradientLayer()
+        layer.colors = [
+            NSColor(calibratedRed: 0.071, green: 0.098, blue: 0.180, alpha: 1.0).cgColor,
+            Palette.background.cgColor,
+        ]
+        layer.locations = [0, 1]
+        layer.startPoint = CGPoint(x: 0.5, y: 1)
+        layer.endPoint = CGPoint(x: 0.5, y: 0)
+        return layer
+    }
+}
+
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
     private var loadingOverlay: NSView!
@@ -414,14 +447,27 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
         window = NSWindow(contentRect: rect, styleMask: style, backing: .buffered, defer: false)
         window.title = AppConfig.bundleDisplayName
-        window.minSize = NSSize(width: 720, height: 520)
-        window.backgroundColor = NSColor(calibratedRed: 0.063, green: 0.067, blue: 0.082, alpha: 1.0)
+        window.minSize = NSSize(width: 760, height: 540)
+        window.backgroundColor = Palette.background
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.setFrameAutosaveName(AppConfig.windowAutosaveName)
+        if #available(macOS 11.0, *) {
+            window.titlebarSeparatorStyle = .none
+            window.toolbarStyle = .unified
+        }
+
+        let toolbar = NSToolbar(identifier: "SuperDisciplinaMainToolbar")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        toolbar.autosavesConfiguration = false
+        window.toolbar = toolbar
 
         let contentView = NSView(frame: window.contentRect(forFrameRect: rect))
         contentView.autoresizingMask = [.width, .height]
+        contentView.wantsLayer = true
+        contentView.layer?.backgroundColor = Palette.background.cgColor
         window.contentView = contentView
 
         let config = WKWebViewConfiguration()
@@ -437,6 +483,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         webView.setValue(false, forKey: "drawsBackground")
+        if #available(macOS 12.0, *) {
+            webView.underPageBackgroundColor = Palette.background
+        }
 
         let savedZoom = UserDefaults.standard.double(forKey: AppConfig.zoomDefaultsKey)
         if savedZoom >= Double(ZoomLimits.min) && savedZoom <= Double(ZoomLimits.max) {
@@ -444,35 +493,160 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
 
         contentView.addSubview(webView)
-
-        loadingOverlay = NSView(frame: contentView.bounds)
-        loadingOverlay.autoresizingMask = [.width, .height]
-        loadingOverlay.wantsLayer = true
-        loadingOverlay.layer?.backgroundColor = NSColor(calibratedRed: 0.063, green: 0.067, blue: 0.082, alpha: 1.0).cgColor
-
-        spinner = NSProgressIndicator()
-        spinner.style = .spinning
-        spinner.controlSize = .regular
-        spinner.translatesAutoresizingMaskIntoConstraints = false
-        spinner.startAnimation(nil)
-
-        loadingLabel = NSTextField(labelWithString: "Запуск \(AppConfig.bundleDisplayName)…")
-        loadingLabel.font = NSFont.systemFont(ofSize: 14, weight: .medium)
-        loadingLabel.textColor = NSColor(calibratedRed: 0.925, green: 0.910, blue: 0.882, alpha: 1.0)
-        loadingLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        loadingOverlay.addSubview(spinner)
-        loadingOverlay.addSubview(loadingLabel)
-        NSLayoutConstraint.activate([
-            spinner.centerXAnchor.constraint(equalTo: loadingOverlay.centerXAnchor),
-            spinner.centerYAnchor.constraint(equalTo: loadingOverlay.centerYAnchor, constant: -14),
-            loadingLabel.centerXAnchor.constraint(equalTo: loadingOverlay.centerXAnchor),
-            loadingLabel.topAnchor.constraint(equalTo: spinner.bottomAnchor, constant: 12),
-        ])
-        contentView.addSubview(loadingOverlay)
+        buildLoadingOverlay(in: contentView)
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func buildLoadingOverlay(in contentView: NSView) {
+        loadingOverlay = LoadingBackdropView(frame: contentView.bounds)
+        loadingOverlay.autoresizingMask = [.width, .height]
+        loadingOverlay.wantsLayer = true
+
+        let card = NSView()
+        card.wantsLayer = true
+        card.layer?.backgroundColor = Palette.panel.cgColor
+        card.layer?.cornerRadius = 22
+        card.layer?.borderWidth = 1
+        card.layer?.borderColor = Palette.panelBorder.cgColor
+        card.layer?.shadowColor = NSColor.black.cgColor
+        card.layer?.shadowOpacity = 0.45
+        card.layer?.shadowRadius = 30
+        card.layer?.shadowOffset = CGSize(width: 0, height: -14)
+        card.translatesAutoresizingMaskIntoConstraints = false
+
+        let badge = NSView()
+        badge.wantsLayer = true
+        badge.layer?.backgroundColor = Palette.accent.withAlphaComponent(0.14).cgColor
+        badge.layer?.cornerRadius = 15
+        badge.layer?.borderWidth = 1
+        badge.layer?.borderColor = Palette.accent.withAlphaComponent(0.35).cgColor
+        badge.translatesAutoresizingMaskIntoConstraints = false
+
+        let badgeGlyph = NSTextField(labelWithString: "✓")
+        badgeGlyph.font = NSFont.systemFont(ofSize: 24, weight: .bold)
+        badgeGlyph.textColor = Palette.accent
+        badgeGlyph.alignment = .center
+        badgeGlyph.translatesAutoresizingMaskIntoConstraints = false
+        badge.addSubview(badgeGlyph)
+
+        let titleLabel = NSTextField(labelWithString: AppConfig.bundleDisplayName)
+        titleLabel.font = NSFont.systemFont(ofSize: 22, weight: .heavy)
+        titleLabel.textColor = Palette.text
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let subtitleLabel = NSTextField(labelWithString: "Локальный журнал · офлайн")
+        subtitleLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+        subtitleLabel.textColor = Palette.faint
+        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        spinner.startAnimation(nil)
+
+        loadingLabel = NSTextField(labelWithString: "Запуск локального сервера…")
+        loadingLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+        loadingLabel.textColor = Palette.muted
+        loadingLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        card.addSubview(badge)
+        card.addSubview(titleLabel)
+        card.addSubview(subtitleLabel)
+        card.addSubview(spinner)
+        card.addSubview(loadingLabel)
+        loadingOverlay.addSubview(card)
+
+        NSLayoutConstraint.activate([
+            card.centerXAnchor.constraint(equalTo: loadingOverlay.centerXAnchor),
+            card.centerYAnchor.constraint(equalTo: loadingOverlay.centerYAnchor),
+            card.widthAnchor.constraint(equalToConstant: 340),
+
+            badge.topAnchor.constraint(equalTo: card.topAnchor, constant: 28),
+            badge.centerXAnchor.constraint(equalTo: card.centerXAnchor),
+            badge.widthAnchor.constraint(equalToConstant: 52),
+            badge.heightAnchor.constraint(equalToConstant: 52),
+            badgeGlyph.centerXAnchor.constraint(equalTo: badge.centerXAnchor),
+            badgeGlyph.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
+
+            titleLabel.topAnchor.constraint(equalTo: badge.bottomAnchor, constant: 14),
+            titleLabel.centerXAnchor.constraint(equalTo: card.centerXAnchor),
+
+            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 3),
+            subtitleLabel.centerXAnchor.constraint(equalTo: card.centerXAnchor),
+
+            spinner.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 24),
+            spinner.centerXAnchor.constraint(equalTo: card.centerXAnchor),
+
+            loadingLabel.topAnchor.constraint(equalTo: spinner.bottomAnchor, constant: 9),
+            loadingLabel.centerXAnchor.constraint(equalTo: card.centerXAnchor),
+            loadingLabel.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -26),
+        ])
+
+        contentView.addSubview(loadingOverlay)
+    }
+
+    // MARK: - NSToolbarDelegate
+
+    private func makeToolbarItem(_ identifier: NSToolbarItem.Identifier,
+                                 label: String,
+                                 symbol: String,
+                                 tooltip: String,
+                                 action: Selector) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = label
+        item.paletteLabel = label
+        item.toolTip = tooltip
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        item.isBordered = true
+        item.target = self
+        item.action = action
+        return item
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.back, .forward, .reload, .home, .flexibleSpace, .anki, .sleep]
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.back, .forward, .reload, .flexibleSpace, .home, .anki, .sleep]
+    }
+
+    func toolbar(_ toolbar: NSToolbar,
+                 itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        switch itemIdentifier {
+        case .back:
+            return makeToolbarItem(.back, label: "Назад", symbol: "chevron.left",
+                                   tooltip: "Назад (⌘[)", action: #selector(goBack))
+        case .forward:
+            return makeToolbarItem(.forward, label: "Вперёд", symbol: "chevron.right",
+                                   tooltip: "Вперёд (⌘])", action: #selector(goForward))
+        case .reload:
+            return makeToolbarItem(.reload, label: "Обновить", symbol: "arrow.clockwise",
+                                   tooltip: "Обновить страницу (⌘R)", action: #selector(reloadPage))
+        case .home:
+            return makeToolbarItem(.home, label: "Сегодня", symbol: "sun.max",
+                                   tooltip: "Сегодня (⌘1)", action: #selector(goHome))
+        case .anki:
+            return makeToolbarItem(.anki, label: "Карточки", symbol: "rectangle.stack",
+                                   tooltip: "Карточки Anki (⌘4)", action: #selector(goAnki))
+        case .sleep:
+            return makeToolbarItem(.sleep, label: "Сон", symbol: "moon.stars",
+                                   tooltip: "Режим сна (⌘7)", action: #selector(goSleep))
+        default:
+            return nil
+        }
+    }
+
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        switch item.itemIdentifier {
+        case .back: return webView?.canGoBack ?? false
+        case .forward: return webView?.canGoForward ?? false
+        default: return true
+        }
     }
 
     private func setupMainMenu() {
@@ -511,12 +685,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         // Navigation / View menu
         let viewMenuItem = NSMenuItem()
         let viewMenu = NSMenu(title: "Вид")
+        viewMenu.addItem(withTitle: "Ритм дня", action: nil, keyEquivalent: "")
         viewMenu.addItem(withTitle: "Сегодня", action: #selector(goHome), keyEquivalent: "1")
-        viewMenu.addItem(withTitle: "Трекер привычек", action: #selector(goTracker), keyEquivalent: "2")
+        viewMenu.addItem(withTitle: "Привычки", action: #selector(goTracker), keyEquivalent: "2")
         viewMenu.addItem(withTitle: "Календарь", action: #selector(goCalendar), keyEquivalent: "3")
         viewMenu.addItem(withTitle: "Карточки Anki", action: #selector(goAnki), keyEquivalent: "4")
+        viewMenu.addItem(withTitle: "Режим сна", action: #selector(goSleep), keyEquivalent: "7")
+        viewMenu.addItem(.separator())
+        viewMenu.addItem(withTitle: "Рост и защита", action: nil, keyEquivalent: "")
         viewMenu.addItem(withTitle: "Недельный обзор", action: #selector(goWeeklyReview), keyEquivalent: "5")
         viewMenu.addItem(withTitle: "Цели", action: #selector(goGoals), keyEquivalent: "6")
+        viewMenu.addItem(withTitle: "Защитный контур", action: #selector(goProtection), keyEquivalent: "")
+        viewMenu.addItem(withTitle: "Протокол пропуска", action: #selector(goSkipProtocol), keyEquivalent: "")
+        viewMenu.addItem(withTitle: "Маркеры восстановления", action: #selector(goMarkers), keyEquivalent: "")
         viewMenu.addItem(.separator())
         viewMenu.addItem(withTitle: "Назад", action: #selector(goBack), keyEquivalent: "[")
         viewMenu.addItem(withTitle: "Вперёд", action: #selector(goForward), keyEquivalent: "]")
@@ -613,6 +794,22 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     @objc private func goGoals() {
         navigate(to: "/goals")
+    }
+
+    @objc private func goSleep() {
+        navigate(to: "/sleep")
+    }
+
+    @objc private func goProtection() {
+        navigate(to: "/protection")
+    }
+
+    @objc private func goSkipProtocol() {
+        navigate(to: "/skip-protocol")
+    }
+
+    @objc private func goMarkers() {
+        navigate(to: "/markers")
     }
 
     private func navigate(to path: String) {

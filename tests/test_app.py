@@ -554,7 +554,9 @@ class DeckApiTests(unittest.TestCase):
         self.assertEqual(first['label'], '10 мин')
         second = self.client.post(f'/anki/{card["id"]}/review', data={'rating': '3'}).get_json()
         self.assertEqual(second['state'], 2)  # выпуск в обзор
-        self.assertEqual(second['interval_days'], 1)
+        self.assertGreaterEqual(second['interval_days'], 1)
+        card = models.query_one('SELECT fsrs_json FROM cards WHERE id=?', (card['id'],))
+        self.assertTrue(card['fsrs_json'])
         self.assertEqual(models.query_one('SELECT COUNT(*) AS c FROM card_reviews')['c'], 2)
 
     def test_review_rejects_unknown_rating_and_unknown_card(self):

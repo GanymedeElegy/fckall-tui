@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}Режим сна — Супер-дисциплина{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1 class="page-title">Режим сна</h1>
+        <p class="page-subtitle">Сначала стабильный подъём. Окно сна — только по данным дневника и без риска.</p>
+    </div>
+</div>
+
+<div class="sleep-hero card">
+    <div>
+        <span class="sleep-kicker">План на сегодня</span>
+        <div class="sleep-times">
+            <div><small>Лечь в окно</small><strong>{{ plan.bed }}</strong></div>
+            <div class="sleep-arrow" aria-hidden="true">→</div>
+            <div><small>Подъём</small><strong>{{ plan.wake }}</strong></div>
+        </div>
+        <p class="muted mb-0">Окно {{ window_min // 60 }} ч {{ '%02d'|format(window_min % 60) }} мин.
+        Это ориентир для сна, а не приказ лежать в постели без сна.</p>
+    </div>
+    {% if summary.nights %}
+    <div class="sleep-efficiency" aria-label="Эффективность сна за семь ночей">
+        <strong>{{ summary.efficiency }}%</strong>
+        <span>эффективность<br>за {{ summary.nights }} ноч.</span>
+    </div>
+    {% endif %}
+</div>
+
+{% if summary.nights %}
+<div class="metric-grid sleep-metrics">
+    <div class="metric"><span class="metric-label">Сон</span><span class="metric-value">{{ '%d:%02d'|format(summary.asleep_min // 60, summary.asleep_min % 60) }}</span><span class="metric-note">медиана</span></div>
+    <div class="metric"><span class="metric-label">Засыпание</span><span class="metric-value">{{ summary.latency_min }} мин</span><span class="metric-note">медиана</span></div>
+    <div class="metric"><span class="metric-label">Пробуждения</span><span class="metric-value">{{ summary.waso_min }} мин</span><span class="metric-note">внутри ночи</span></div>
+    <div class="metric"><span class="metric-label">Разброс подъёма</span><span class="metric-value">{{ summary.wake_spread_min }} мин</span><span class="metric-note">цель — меньше 30</span></div>
+</div>
+{% else %}
+<p class="muted">Пока нет ночей. Первая запись займёт меньше минуты.</p>
+{% endif %}
+
+<div class="sleep-grid">
+    <section class="card" id="diary">
+        <h2 class="card-title">Записать ночь</h2>
+        <p class="muted">Дата — утро, когда вы встали. Время засыпания и пробуждений — приблизительно.</p>
+        <form method="post" action="{{ url_for('sleep_diary') }}" class="sleep-form">
+            {{ csrf_field() }}
+            <div class="form-row mb-2">
+                <div><label class="form-label" for="sleep-date">Утро подъёма</label>
+                    <input class="form-control" id="sleep-date" type="date" name="wake_date" value="{{ today }}" max="{{ today }}" required></div>
+                <div><label class="form-label" for="sleep-wake">Встали</label>
+                    <input class="form-control" id="sleep-wake" type="time" name="wake_time" value="{{ today_entry.wake_time if today_entry else plan.wake }}" required></div>
+                <div><label class="form-label" for="sleep-bed">Легли</label>
+                    <input class="form-control" id="sleep-bed" type="time" name="bed_time" value="{{ today_entry.bed_time if today_entry else plan.bed }}" required></div>
+            </div>
+            <div class="form-row mb-2">
+                <div><label class="form-label" for="sleep-latency">Сколько засыпали, мин</label>
+                    <input class="form-control" id="sleep-latency" type="number" name="sleep_latency_min" min="0" max="720" value="{{ today_entry.sleep_latency_min if today_entry else 20 }}" required></div>
+                <div><label class="form-label" for="sleep-waso">Бодрствовали ночью, мин</label>
+                    <input class="form-control" id="sleep-waso" type="number" name="night_wake_min" min="0" max="720" value="{{ today_entry.night_wake_min if today_entry else 15 }}" required></div>
+                <div><label class="form-label" for="sleep-sleepy">Сонливость днём (1–5)</label>
+                    <select class="form-select" id="sleep-sleepy" name="sleepiness">
+                        <option value="">—</option>
+                        {% for i in [1,2,3,4,5] %}<option value="{{ i }}" {% if today_entry and today_entry.sleepiness == i %}selected{% endif %}>{{ i }}{% if i == 1 %} — бодро{% elif i == 5 %} — очень сонно{% endif %}</option>{% endfor %}
+                    </select></div>
+            </div>
+            <details class="sleep-more">
+                <summary>Кофеин, алкоголь и заметка</summary>
+                <div class="form-row mb-2">
+                    <div><label class="form-label" for="sleep-caffeine">Последний кофеин</label>
+                        <input class="form-control" id="sleep-caffeine" type="time" name="caffeine_time" value="{{ today_entry.caffeine_time if today_entry else '' }}"></div>
+                    <div class="form-check sleep-check">
+                        <input class="form-check-input" id="sleep-alcohol" type="checkbox" name="alcohol" value="1" {% if today_entry and today_entry.alcohol %}checked{% endif %}>
+                        <label class="form-check-label" for="sleep-alcohol">Был алкоголь вечером</label>
+                    </div>
+                </div>
+                <label class="form-label" for="sleep-note">Заметка</label>
+                <input class="form-control" id="sleep-note" type="text" name="note" maxlength="500" value="{{ today_entry.note if today_entry else '' }}" placeholder="Например: поздний рабочий звонок">
+            </details>
+            <button class="btn btn-primary" type="submit">Сохранить ночь</button>
+        </form>
+    </section>
+
+    <section class="card">
+        <h2 class="card-title">Что делать сегодня</h2>
+        <ol class="sleep-steps">
+            <li><strong>Подъём в {{ plan.wake }}.</strong> Каждый день, включая выходные, с разбросом до получаса.</li>
+            <li><strong>Свет утром.</strong> 20–30 минут яркого света вскоре после подъёма; лучше выйти на улицу.</li>
+            <li><strong>Вести себя, а не «стараться уснуть».</strong> Если не спится около 20 минут — встать, тусклый свет, спокойное занятие, вернуться при сонливости.</li>
+            <li><strong>Вечером — буфер.</strong> Примерно за час до сна приглушить свет и закончить рабочие задачи.</li>
+            <li><strong>Кофеин</strong> ориентировочно не позже чем за 6–8 часов до сна. Алкоголь не заменяет снотворное.</li>
+        </ol>
+        <p class="muted mb-0">Эти шаги — основа помощи при бессоннице и сбитом ритме. При сильной дневной сонливости не сокращайте сон, а обсудите его с врачом.</p>
+    </section>
+</div>
+
+<section class="card" id="protocol">
+    <h2 class="card-title">План и проверки</h2>
+    <div class="sleep-grid">
+        <div>
+            <h3 class="sleep-subtitle">Время подъёма</h3>
+            <form method="post" action="{{ url_for('sleep_profile') }}" class="sleep-inline">
+                {{ csrf_field() }}
+                <label class="form-label" for="sleep-target">Подъём</label>
+                <input class="form-control" id="sleep-target" type="time" name="target_wake_time" value="{{ profile.target_wake_time }}" required>
+                <label class="form-label" for="sleep-target-duration">Сколько сна нужно</label>
+                <select class="form-select" id="sleep-target-duration" name="target_sleep_minutes">
+                    {% for h in [7, 7.5, 8, 8.5, 9, 9.5, 10] %}
+                    <option value="{{ (h * 60)|int }}" {% if profile.target_sleep_minutes == (h * 60)|int %}selected{% endif %}>{{ h }} ч</option>
+                    {% endfor %}
+                </select>
+                <button class="btn btn-secondary" type="submit">Сохранить</button>
+            </form>
+        </div>
+        <div>
+            <h3 class="sleep-subtitle">Скрининг</h3>
+            <form method="post" action="{{ url_for('sleep_screening') }}">
+                {{ csrf_field() }}
+                <fieldset class="sleep-flags">
+                    <legend class="form-label">Отметьте, если это про вас</legend>
+                    {% for key, label in screening_flags %}
+                    <label class="form-check-label"><input class="form-check-input" type="checkbox" name="flags" value="{{ key }}" {% if key in screening.flags %}checked{% endif %}> {{ label }}</label>
+                    {% endfor %}
+                </fieldset>
+                <label class="form-check-label sleep-ack"><input class="form-check-input" type="checkbox" name="acknowledged" value="1" {% if screening.acknowledged %}checked{% endif %}> Понимаю, что это не диагноз и не лечение; при тревожных признаках обращусь к врачу.</label>
+                <button class="btn btn-secondary" type="submit">Сохранить ответы</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="sleep-protocol-box">
+        {% if profile.window_mode == 'stabilize' %}
+            <h3 class="sleep-subtitle">Сейчас: стабилизация подъёма</h3>
+            <p>Окно сна не сокращается. Нужно не меньше 14 записанных ночей. Стартовое окно считается по медиане фактического сна плюс 30 минут и никогда не опускается ниже 6 часов.</p>
+            {% if suggestion and suggestion.available %}
+            <form method="post" action="{{ url_for('sleep_window_start') }}">
+                {{ csrf_field() }}
+                <button class="btn btn-secondary" type="submit">Начать неделю с окном сна</button>
+            </form>
+            {% else %}
+            <p class="muted mb-0">{{ suggestion.text if suggestion else '' }}</p>
+            {% endif %}
+        {% else %}
+            <h3 class="sleep-subtitle">Сейчас: окно {{ window_min // 60 }} ч {{ '%02d'|format(window_min % 60) }} мин</h3>
+            <p>Окно меняется не чаще раза в неделю и только после минимум шести заполненных ночей. При эффективности 85–90% оно остаётся прежним.</p>
+            {% if due_review %}
+            <p><strong>{{ suggestion.text }}</strong></p>
+            <form method="post" action="{{ url_for('sleep_window_review') }}">
+                {{ csrf_field() }}
+                <button class="btn btn-primary" type="submit">Пересмотреть окно</button>
+            </form>
+            {% else %}
+            <p class="muted">{{ suggestion.text if suggestion else '' }}</p>
+            {% endif %}
+            <form method="post" action="{{ url_for('sleep_window_stop') }}" class="mt-2">
+                {{ csrf_field() }}
+                <button class="btn btn-sm btn-secondary" type="submit">Остановить окно сна</button>
+            </form>
+        {% endif %}
+    </div>
+</section>
+
+<section class="card" id="diary-history">
+    <h2 class="card-title">Дневник</h2>
+    {% if entries %}
+    <div class="table-responsive" tabindex="0" role="region" aria-labelledby="sleep-history">
+        <table class="table">
+            <thead><tr><th>Утро</th><th>Легли</th><th>Встали</th><th>Засыпали</th><th>Пробуждения</th><th>Сон</th><th></th></tr></thead>
+            <tbody>
+            {% for e in entries %}
+            <tr>
+                <td>{{ e.wake_date }}</td><td>{{ e.bed_time }}</td><td>{{ e.wake_time }}</td>
+                <td>{{ e.sleep_latency_min }} мин</td><td>{{ e.night_wake_min }} мин</td>
+                <td>{% set n = night_rows.get(e.id) if night_rows else None %}{% if n %}{{ n.asleep_min // 60 }} ч {{ '%02d'|format(n.asleep_min % 60) }} мин{% else %}—{% endif %}</td>
+                <td><form method="post" action="{{ url_for('sleep_diary_delete', entry_id=e.id) }}">{{ csrf_field() }}<button class="btn btn-sm btn-secondary" type="submit" aria-label="Удалить запись за {{ e.wake_date }}">Удалить</button></form></td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="muted mb-0">Записей пока нет.</p>
+    {% endif %}
+</section>
+{% endblock %}

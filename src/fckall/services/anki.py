@@ -4,6 +4,8 @@
 import os
 
 from fckall.core import anki
+from fckall.core import anki_core
+from fckall.core import card_presenter
 from fckall.core import anki_import
 from fckall.core import models
 from fckall.services.errors import NotFoundError, ValidationError
@@ -18,7 +20,15 @@ def get_anki_state(deck_id=None):
         deck = dict(row)
     due = models.due_cards(deck_id)
     previews = models.card_previews_for(due)
-    queue = [{**card, "previews": previews.get(card["id"], {})} for card in due]
+    queue = [
+        {
+            **card,
+            "previews": previews.get(card["id"], {}),
+            "front": card_presenter.front(card.get("question") or ""),
+            "back": card_presenter.back(card.get("answer") or ""),
+        }
+        for card in due
+    ]
     total_cards = models.query_one("SELECT COUNT(*) AS c FROM cards")["c"]
     return {
         "decks": models.deck_overview(),
@@ -64,6 +74,9 @@ def create_card(question, answer, deck_id=None):
 
 def delete_card(card_id):
     """Удаляет карточку и её историю повторений. Возвращает прежний deck_id или None."""
+    row = models.query_one("SELECT * FROM cards WHERE id = ?", (card_id,))
+    if row is not None:
+        anki_core.delete_card(dict(row), db_path=models.DB_PATH)
     with models.transaction() as conn:
         card = conn.execute("SELECT deck_id FROM cards WHERE id = ?", (card_id,)).fetchone()
         conn.execute("DELETE FROM card_reviews WHERE card_id = ?", (card_id,))
@@ -73,13 +86,14 @@ def delete_card(card_id):
 
 def reset_card(card_id):
     """Сбрасывает прогресс карточки в состояние новая (state=0)."""
+    row = models.query_one("SELECT * FROM cards WHERE id = ?", (card_id,))
+    if row is None:
+        raise NotFoundError("Карточка не найдена.")
+    anki_core.reset_card(dict(row), db_path=models.DB_PATH)
     with models.transaction() as conn:
-        card = conn.execute("SELECT id FROM cards WHERE id = ?", (card_id,)).fetchone()
-        if not card:
-            raise NotFoundError("Карточка не найдена.")
         conn.execute(
             "UPDATE cards SET state=0, step=0, interval_days=0, ease_factor=2.5, "
-            "repetitions=0, lapses=0, due_at='', due_date='', last_reviewed='' WHERE id=?",
+            "repetitions=0, lapses=0, due_at='', due_date='', last_reviewed='', fsrs_json='' WHERE id=?",
             (card_id,),
         )
 
@@ -95,6 +109,8 @@ def create_deck(name, new_per_day=20):
 
 
 def delete_deck(deck_id):
+    for row in models.query("SELECT * FROM cards WHERE deck_id = ?", (deck_id,)):
+        anki_core.delete_card(dict(row), db_path=models.DB_PATH)
     models.delete_deck(deck_id)
 
 
@@ -156,12 +172,13 @@ def review_card(card_id, rating=None, quality=None):
     if resolved_rating not in (1, 2, 3, 4):
         raise ValidationError("Оценка: 1 Снова, 2 Трудно, 3 Хорошо, 4 Легко.")
 
+    labels = models.card_previews(dict(card))
     result = models.grade_card(card_id, resolved_rating)
     if result is None:
         raise NotFoundError("Карточка не найдена.")
     return {
         **result,
-        "label": anki.format_delay(result),
+        "label": labels.get(resolved_rating) or anki.format_delay(result),
         "rating": resolved_rating,
     }
 

@@ -46,6 +46,7 @@ from fckall.services import (
     habits as habits_service,
     planning as planning_service,
     settings as settings_service,
+    sleep as sleep_service,
 )
 from fckall.services.errors import NotFoundError, ServiceError
 
@@ -638,6 +639,86 @@ def markers_add():
 def markers_delete(marker_id):
     analysis_service.delete_marker(marker_id)
     return redirect(url_for("markers"))
+
+
+# ---------------------------------------------------------------------------
+# 9b. Режим сна (изолированный модуль)
+# ---------------------------------------------------------------------------
+@app.route("/sleep")
+def sleep():
+    return render_template("sleep.html", **sleep_service.get_state())
+
+
+@app.route("/sleep/diary", methods=["POST"])
+def sleep_diary():
+    try:
+        sleep_service.save_entry(
+            request.form.get("wake_date") or request.form.get("date"),
+            request.form.get("bed_time"),
+            request.form.get("wake_time"),
+            request.form.get("sleep_latency_min"),
+            request.form.get("night_wake_min"),
+            request.form.get("sleepiness"),
+            request.form.get("caffeine_time", ""),
+            bool(request.form.get("alcohol")),
+            request.form.get("note", ""),
+        )
+        flash("Ночь записана.", "success")
+    except ServiceError as err:
+        flash(str(err), "danger")
+    return redirect(url_for("sleep"))
+
+
+@app.route("/sleep/diary/<int:entry_id>/delete", methods=["POST"])
+def sleep_diary_delete(entry_id):
+    sleep_service.delete_entry(entry_id)
+    return redirect(url_for("sleep", _anchor="diary"))
+
+
+@app.route("/sleep/profile", methods=["POST"])
+def sleep_profile():
+    try:
+        sleep_service.save_profile(request.form.get("target_wake_time"),
+                                   request.form.get("target_sleep_minutes"))
+        flash("План обновлён.", "success")
+    except ServiceError as err:
+        flash(str(err), "danger")
+    return redirect(url_for("sleep"))
+
+
+@app.route("/sleep/screening", methods=["POST"])
+def sleep_screening():
+    flags = request.form.getlist("flags")
+    sleep_service.save_screening(flags, bool(request.form.get("acknowledged")))
+    flash("Ответы сохранены. Это не диагноз.", "success")
+    return redirect(url_for("sleep", _anchor="protocol"))
+
+
+@app.route("/sleep/window/start", methods=["POST"])
+def sleep_window_start():
+    try:
+        tib = sleep_service.start_window()
+        flash(f"Окно сна начато: {tib // 60} ч {tib % 60:02d} мин. Меняем не чаще раза в неделю.", "success")
+    except ServiceError as err:
+        flash(str(err), "danger")
+    return redirect(url_for("sleep", _anchor="protocol"))
+
+
+@app.route("/sleep/window/review", methods=["POST"])
+def sleep_window_review():
+    try:
+        tib, reason = sleep_service.apply_window_review()
+        flash(f"Новое окно: {tib} мин. {reason}", "success")
+    except ServiceError as err:
+        flash(str(err), "danger")
+    return redirect(url_for("sleep", _anchor="protocol"))
+
+
+@app.route("/sleep/window/stop", methods=["POST"])
+def sleep_window_stop():
+    sleep_service.stop_window()
+    flash("Окно сна остановлено. Время подъёма остаётся ориентиром.", "success")
+    return redirect(url_for("sleep", _anchor="protocol"))
 
 
 # ---------------------------------------------------------------------------

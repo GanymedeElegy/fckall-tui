@@ -1,6 +1,7 @@
 # Личные данные журнала: внутри data.db лежит секретная ссылка Google Calendar.
 data.db
 *.db
+*.db.anki2
 *.db-journal
 *.db-wal
 *.db-shm

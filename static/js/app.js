@@ -13,12 +13,33 @@ function csrfHeaders(extra) {
     return headers;
 }
 
+// Сворачивание бокового меню на десктопе: закрытое меню не занимает место.
+(function () {
+    var button = document.getElementById('sidebarToggle');
+    if (!button) { return; }
+    var KEY = 'fck.sidebar.collapsed';
+    function apply(collapsed, persist) {
+        document.body.classList.toggle('sidebar-collapsed', collapsed);
+        button.setAttribute('aria-expanded', String(!collapsed));
+        if (persist) {
+            try { window.localStorage.setItem(KEY, collapsed ? '1' : '0'); } catch (err) { /* офлайн-режим */ }
+        }
+    }
+    var stored = null;
+    try { stored = window.localStorage.getItem(KEY); } catch (err) { stored = null; }
+    apply(stored === '1', false);
+    button.addEventListener('click', function () {
+        apply(!document.body.classList.contains('sidebar-collapsed'), true);
+    });
+})();
+
 (function () {
     var toggle = document.querySelector('.nav-toggle');
     if (!toggle) { return; }
     var header = toggle.parentElement;
     function setOpen(open) {
         header.classList.toggle('menu-open', open);
+        document.body.classList.toggle('sidebar-open', open);
         toggle.setAttribute('aria-expanded', String(open));
     }
     toggle.addEventListener('click', function () {
@@ -30,7 +51,41 @@ function csrfHeaders(extra) {
             toggle.focus();
         }
     });
+    header.parentElement.querySelectorAll('.sidebar a').forEach(function (link) {
+        link.addEventListener('click', function () { setOpen(false); });
+    });
+    window.addEventListener('resize', function () {
+        if (window.innerWidth > 820 && header.classList.contains('menu-open')) { setOpen(false); }
+    });
     document.body.classList.add('nav-ready');
+})();
+
+// Мягкое появление верхней панели и подсветка текущего раздела в боковом меню.
+(function () {
+    var active = document.querySelector('.sidebar .nav-link.active');
+    if (active && active.scrollIntoView) {
+        var nav = document.getElementById('section-nav');
+        if (nav && nav.scrollHeight > nav.clientHeight) {
+            active.scrollIntoView({ block: 'nearest' });
+        }
+    }
+    var topbar = document.querySelector('.topbar');
+    if (!topbar) { return; }
+    var lastY = window.scrollY;
+    var ticking = false;
+    window.addEventListener('scroll', function () {
+        if (ticking) { return; }
+        ticking = true;
+        window.requestAnimationFrame(function () {
+            var y = window.scrollY;
+            var goingDown = y > lastY && y > 120;
+            topbar.style.boxShadow = y > 4 ? '0 12px 30px -24px rgba(0, 0, 0, 0.8)' : 'none';
+            topbar.style.transform = goingDown && window.innerWidth <= 820 ? 'translateY(-110%)' : 'translateY(0)';
+            topbar.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease';
+            lastY = y;
+            ticking = false;
+        });
+    }, { passive: true });
 })();
 
 // ---------------------------------------------------------------------------
@@ -147,6 +202,8 @@ document.addEventListener('submit', function (event) {
     var done = session.querySelector('.study-done');
     var position = session.querySelector('[data-anki-position]');
     var stateLabel = session.querySelector('[data-anki-state]');
+    var progress = session.querySelector('[data-anki-progress]');
+    var total = cards.length;
     var index = 0;
     var busy = false;
 
@@ -162,11 +219,15 @@ document.addEventListener('submit', function (event) {
     function show(next) {
         if (!next) {
             if (done) { done.classList.remove('is-hidden'); }
+            if (progress) { progress.style.width = '100%'; }
             return;
         }
         next.classList.remove('is-hidden');
         if (position) { position.textContent = String(index + 1); }
         if (stateLabel) { stateLabel.textContent = next.dataset.stateLabel || ''; }
+        if (progress && total > 0) {
+            progress.style.width = Math.min(100, Math.round((index / total) * 100)) + '%';
+        }
     }
 
     var toast = document.getElementById('studyToast');

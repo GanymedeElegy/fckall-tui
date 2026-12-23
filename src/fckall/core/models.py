@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
 from fckall.core import anki
+from fckall.core import anki_core
 
 # Корень репозитория (три уровня выше src/fckall/core/models.py).
 PROJECT_ROOT = os.path.dirname(
@@ -280,7 +281,9 @@ CREATE TABLE IF NOT EXISTS cards (
     suspended     INTEGER DEFAULT 0,
     guid          TEXT DEFAULT '',          -- идентификатор заметки Anki
     tags          TEXT DEFAULT '',
-    last_reviewed TEXT DEFAULT ''
+    last_reviewed TEXT DEFAULT '',
+    fsrs_json       TEXT DEFAULT '',
+    anki_card_id  INTEGER DEFAULT 0         -- id карточки в официальной коллекции Anki
 );
 
 CREATE TABLE IF NOT EXISTS card_reviews (
@@ -299,6 +302,37 @@ CREATE TABLE IF NOT EXISTS recovery_markers (
     sleep_hours   REAL,
     resting_pulse INTEGER,
     wellbeing     INTEGER                      -- 1..5
+);
+
+CREATE TABLE IF NOT EXISTS sleep_profile (
+    id                   INTEGER PRIMARY KEY CHECK (id = 1),
+    target_wake_time     TEXT NOT NULL DEFAULT '07:00',
+    target_sleep_minutes INTEGER NOT NULL DEFAULT 480,
+    window_mode          TEXT NOT NULL DEFAULT 'stabilize',
+    window_tib_min       INTEGER,
+    window_started_date  TEXT DEFAULT '',
+    updated_at           TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS sleep_diary (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    wake_date         TEXT NOT NULL UNIQUE,
+    bed_time          TEXT NOT NULL,
+    wake_time         TEXT NOT NULL,
+    sleep_latency_min INTEGER NOT NULL,
+    night_wake_min    INTEGER NOT NULL,
+    sleepiness        INTEGER,
+    caffeine_time     TEXT DEFAULT '',
+    alcohol           INTEGER NOT NULL DEFAULT 0,
+    note              TEXT DEFAULT '',
+    created_at        TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS sleep_screening (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    red_flags     TEXT NOT NULL DEFAULT '[]',
+    acknowledged  INTEGER NOT NULL DEFAULT 0,
+    updated_at    TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS energy_audit (
@@ -358,7 +392,55 @@ CREATE TABLE IF NOT EXISTS settings (
 # IF NOT EXISTS ничего не меняет, поэтому новая колонка появится только
 # через шаг в MIGRATIONS. Номер текущей версии хранится в самом файле базы
 # (PRAGMA user_version), а не в настройках: он нужен ещё до их появления.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 5
+
+
+def migration_anki_core(conn):
+    """Версия 5: ссылка на карточку официальной sidecar-коллекции Anki."""
+    ensure_column(conn, "cards", "anki_card_id", "INTEGER DEFAULT 0")
+
+
+def migration_fsrs(conn):
+    """Версия 4: состояние памяти официального ядра FSRS хранится рядом со старыми полями."""
+    ensure_column(conn, "cards", "fsrs_json", "TEXT DEFAULT ''")
+
+
+def migration_sleep(conn):
+    """Версия 3: отдельные таблицы режима сна; существующие данные не меняются."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS sleep_profile (
+            id                   INTEGER PRIMARY KEY CHECK (id = 1),
+            target_wake_time     TEXT NOT NULL DEFAULT '07:00',
+            target_sleep_minutes INTEGER NOT NULL DEFAULT 480,
+            window_mode          TEXT NOT NULL DEFAULT 'stabilize',
+            window_tib_min       INTEGER,
+            window_started_date  TEXT DEFAULT '',
+            updated_at           TEXT DEFAULT ''
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS sleep_diary (
+            id                INTEGER PRIMARY KEY AUTOINCREMENT,
+            wake_date         TEXT NOT NULL UNIQUE,
+            bed_time          TEXT NOT NULL,
+            wake_time         TEXT NOT NULL,
+            sleep_latency_min INTEGER NOT NULL,
+            night_wake_min    INTEGER NOT NULL,
+            sleepiness        INTEGER,
+            caffeine_time     TEXT DEFAULT '',
+            alcohol           INTEGER NOT NULL DEFAULT 0,
+            note              TEXT DEFAULT '',
+            created_at        TEXT DEFAULT ''
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS sleep_screening (
+            id           INTEGER PRIMARY KEY CHECK (id = 1),
+            red_flags    TEXT NOT NULL DEFAULT '[]',
+            acknowledged INTEGER NOT NULL DEFAULT 0,
+            updated_at   TEXT DEFAULT ''
+        )
+    """)
 
 
 def migration_decks(conn):
@@ -389,7 +471,12 @@ def migration_decks(conn):
 # Шаги вида (версия, функция(conn)). Функция обязана быть идемпотентной:
 # на новой базе колонки из SCHEMA уже есть. Пример шага для будущей колонки:
 #     ensure_column(conn, "habits", "created_at", "TEXT DEFAULT ''")
-MIGRATIONS = [(2, migration_decks)]
+MIGRATIONS = [
+    (2, migration_decks),
+    (3, migration_sleep),
+    (4, migration_fsrs),
+    (5, migration_anki_core),
+]
 
 
 def columns(conn, table):
@@ -1301,13 +1388,15 @@ def grade_card(card_id, rating, moment=None):
         return None
     card = dict(row)
     deck = query_one("SELECT * FROM decks WHERE id = ?", (card.get("deck_id"),)) if card.get("deck_id") else None
-    result = anki.answer(card, rating, deck_settings(deck), moment)
+    result = anki_core.answer(card, rating, dict(deck) if deck else None, moment, db_path=DB_PATH)
     execute(
         "UPDATE cards SET state=?, step=?, due_at=?, due_date=?, interval_days=?, "
-        "ease_factor=?, repetitions=?, lapses=?, last_reviewed=? WHERE id=?",
+        "ease_factor=?, repetitions=?, lapses=?, last_reviewed=?, fsrs_json=?, "
+        "anki_card_id=? WHERE id=?",
         (result["state"], result["step"], result["due_at"], result["due_date"],
          result["interval_days"], result["ease_factor"], result["repetitions"],
-         result["lapses"], result["last_reviewed"], card_id),
+         result["lapses"], result["last_reviewed"], result["fsrs_json"],
+         result.get("anki_card_id") or card.get("anki_card_id") or 0, card_id),
     )
     execute(
         "INSERT INTO card_reviews(card_id, reviewed_at, rating, state_before, "
@@ -1332,17 +1421,17 @@ def add_card(question, answer, deck_id=None, moment=None):
 
 
 def card_previews(card, moment=None):
-    """Подписи к четырём кнопкам ответа для текущей карточки."""
-    deck = query_one("SELECT * FROM decks WHERE id = ?", (card.get("deck_id"),)) if card.get("deck_id") else None
-    return anki.preview(card, deck_settings(deck), moment)
+    """Подписи к четырём кнопкам ответа, посчитанные официальным ядром Anki."""
+    deck = dict(query_one("SELECT * FROM decks WHERE id = ?", (card.get("deck_id"),)) or {})
+    return anki_core.preview(card, deck or None, moment, db_path=DB_PATH)
 
 
 def card_previews_for(cards, moment=None):
-    """Подписи кнопок для списка карточек: настройки колоды читаются один раз."""
+    """Подписи кнопок для списка карточек: колоды читаются один раз."""
     moment = moment or anki.now()
-    by_deck = {row["id"]: deck_settings(dict(row)) for row in deck_rows()}
-    fallback = anki.settings()
-    return {card["id"]: anki.preview(card, by_deck.get(card.get("deck_id")) or fallback, moment)
+    by_deck = {row["id"]: dict(row) for row in deck_rows()}
+    return {card["id"]: anki_core.preview(card, by_deck.get(card.get("deck_id")),
+                                         moment, db_path=DB_PATH)
             for card in cards}
 
 

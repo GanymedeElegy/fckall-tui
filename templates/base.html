@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token }}">
     <meta name="app-id" content="fck-all-super-disciplina">
+    <meta name="theme-color" content="#070912">
     <title>{% block title %}F#CK ALL — Супер-дисциплина{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -17,27 +18,28 @@
 </div>
 
 {% set nav_groups = [
-    ('Ежедневно', 'Главный рабочий цикл', [
+    ('Ритм дня', 'Ежедневный цикл: отметки, повторение, план и сон', [
         ('dashboard', 'Сегодня', 'Сводка, метрики и план дня', 'sun', 0, ''),
-        ('tracker', 'Трекер привычек', 'Отметки ✔ / ✘ и причины', 'check', nav_badges.open_habits, 'accent'),
+        ('anki', 'Карточки', 'Интервальное повторение Anki', 'layers', nav_badges.anki_ready, 'info'),
+        ('tracker', 'Привычки', 'Отметки ✔ / ✘ и причины', 'check', nav_badges.open_habits, 'accent'),
         ('calendar', 'Календарь', 'Блоки недели и Google Calendar', 'calendar', 0, ''),
-        ('anki', 'Карточки Anki', 'Интервальное повторение', 'layers', nav_badges.anki_ready, 'info'),
+        ('sleep', 'Режим сна', 'Дневник, подъём и окно сна', 'moon', 0, ''),
     ]),
-    ('Система и стратегия', 'Что и как вы делаете', [
+    ('Рост', 'Что развиваем и как восстанавливаемся', [
         ('goals', 'Цели', 'Приоритеты A/B/C, норма и минимум', 'target', 0, ''),
-        ('if_then', 'Планы «если — то»', 'Готовые реакции на препятствия', 'branch', 0, ''),
-        ('ritual', 'Стартовый ритуал', 'Первые физические шаги без трения', 'play', 0, ''),
-        ('implementation', 'План внедрения', 'Пошаговые фазы 0–3', 'steps', 0, ''),
-    ]),
-    ('Анализ и устойчивость', 'Контроль нагрузки и рост', [
         ('weekly_review', 'Недельный обзор', 'Разбор данных и 1 правка среды', 'chart', 0, ''),
-        ('skip_protocol', 'Протокол пропуска', 'Возврат в ритм без самообвинения', 'rotate', nav_badges.active_skips, 'warn'),
         ('markers', 'Восстановление', 'Сон, пульс покоя, самочувствие', 'heart', nav_badges.stop_signals, 'danger'),
         ('energy', 'Энерго-аудит', 'Поиск ваших пиков энергии', 'bolt', 0, ''),
+    ]),
+    ('Защита', 'Возврат в ритм и потолок нагрузки', [
         ('protection', 'Защитный контур', 'Потолок нагрузки и стоп-сигналы', 'shield', 0, ''),
+        ('skip_protocol', 'Протокол пропуска', 'Возврат в ритм без самообвинения', 'rotate', nav_badges.active_skips, 'warn'),
         ('report', 'Отчёт без оценки', 'Сухой факт дня ✔ / ✘', 'send', 0, ''),
     ]),
-    ('Справка и данные', 'План работы и резервные копии', [
+    ('Система', 'Настройка, ритуалы и данные', [
+        ('ritual', 'Стартовый ритуал', 'Первые физические шаги без трения', 'play', 0, ''),
+        ('if_then', 'Планы «если — то»', 'Готовые реакции на препятствия', 'branch', 0, ''),
+        ('implementation', 'План внедрения', 'Пошаговые фазы 0–3', 'steps', 0, ''),
         ('guide', 'Как работать', 'Чёткий план и научная методичка', 'book', 0, ''),
         ('import_export', 'Импорт / экспорт', 'Excel .xlsx и бэкап базы', 'file', 0, ''),
         ('settings', 'Настройки', 'Тема, напоминания, адресат', 'sliders', 0, ''),
@@ -57,18 +59,20 @@
 {% elif name == 'chart' %}<svg viewBox="0 0 20 20" fill="none"><path d="M4 15.5V10m4 5.5V7m4 8.5V11.5m4 4V4.5"/></svg>
 {% elif name == 'rotate' %}<svg viewBox="0 0 20 20" fill="none"><path d="M4.2 10a5.8 5.8 0 1 0 1.7-4.1L4 7.8"/><path d="M4 4.2v3.6h3.6"/></svg>
 {% elif name == 'heart' %}<svg viewBox="0 0 20 20" fill="none"><path d="M3.2 10.2h3.2l1.8-4 2.8 7.5 1.9-3.5h3.9"/></svg>
+{% elif name == 'moon' %}<svg viewBox="0 0 20 20" fill="none"><path d="M15.7 12.8A6.5 6.5 0 0 1 7.2 4.3a6.5 6.5 0 1 0 8.5 8.5Z"/></svg>
 {% elif name == 'bolt' %}<svg viewBox="0 0 20 20" fill="none"><path d="M11.2 2.8 5.4 10.6h4.2l-.8 6.6 5.8-7.8h-4.2l.8-6.6Z"/></svg>
 {% elif name == 'shield' %}<svg viewBox="0 0 20 20" fill="none"><path d="M10 2.8 16 5.3v4.4c0 3.8-2.5 6.4-6 7.6-3.5-1.2-6-3.8-6-7.6V5.3L10 2.8Z"/></svg>
 {% elif name == 'send' %}<svg viewBox="0 0 20 20" fill="none"><path d="M3.4 9.7 16.5 3.8l-3 12.5-3.4-4-6.7-2.6Z"/></svg>
 {% elif name == 'book' %}<svg viewBox="0 0 20 20" fill="none"><path d="M4 4.5h4.8c1.1 0 1.2.8 1.2 1.8V16c0-.8-.7-1.4-1.6-1.4H4V4.5Zm12 0h-4.8c-1.1 0-1.2.8-1.2 1.8V16c0-.8.7-1.4 1.6-1.4H16V4.5Z"/></svg>
 {% elif name == 'file' %}<svg viewBox="0 0 20 20" fill="none"><path d="M6 3.5h5.5L15.5 7.5v9H6v-13Z"/><path d="M11.5 3.5v4h4"/></svg>
+{% elif name == 'menu' %}<svg viewBox="0 0 20 20" fill="none"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13"/></svg>
 {% else %}<svg viewBox="0 0 20 20" fill="none"><path d="M4 6h12M4 10h12M4 14h12"/><circle cx="7.5" cy="6" r="1.5" fill="currentColor"/><circle cx="13" cy="10" r="1.5" fill="currentColor"/><circle cx="8.5" cy="14" r="1.5" fill="currentColor"/></svg>{% endif %}
 </span>
 {% endmacro %}
 
 <a class="skip-link" href="#main-content">К содержимому</a>
 <div class="app-shell">
-    <aside class="sidebar">
+    <aside class="sidebar" id="app-sidebar">
         <div class="sidebar-header">
             <a class="brand" href="{{ url_for('dashboard') }}">
                 <span class="brand-mark" aria-hidden="true">
@@ -86,6 +90,12 @@
                 <span aria-hidden="true">☰</span> Меню
             </button>
         </div>
+
+        <a class="sidebar-focus" href="{{ url_for('dashboard') }}">
+            <span class="sidebar-focus-k">Фокус дня</span>
+            <span class="sidebar-focus-v">Отметить · Повторить · Завершить</span>
+            <span class="sidebar-focus-go" aria-hidden="true">→</span>
+        </a>
 
         <nav id="section-nav" aria-label="Разделы приложения">
             {% for group_title, group_hint, items in nav_groups %}
@@ -111,32 +121,63 @@
         </nav>
 
         <div class="sidebar-footer">
-            <form method="post" action="{{ url_for('settings_theme') }}" class="theme-toggle-form">
-                {{ csrf_field() }}
-                <input type="hidden" name="next" value="{{ request.path }}">
-                <button type="submit" class="theme-toggle-btn" title="Переключить оформление">
-                    <span class="theme-dot" aria-hidden="true"></span>
-                    <span>{{ 'Светлая тема' if theme == 'light' else 'Тёмная тема' }}</span>
-                    <span class="theme-switch-hint">{{ '→ Тёмная' if theme == 'light' else '→ Светлая' }}</span>
-                </button>
-            </form>
             <p class="offline-label"><span aria-hidden="true"></span> Локальный журнал · офлайн</p>
         </div>
     </aside>
 
-    <main class="main" id="main-content" tabindex="-1">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                <div class="flash-stack">
-                {% for category, message in messages %}
-                    <div class="alert alert-{{ category }}">{{ message }}</div>
-                {% endfor %}
-                </div>
-            {% endif %}
-        {% endwith %}
-        {% block content %}{% endblock %}
-    </main>
+    <div class="main-column">
+        <header class="topbar">
+            <div class="topbar-context">
+                <button class="top-icon-btn sidebar-toggle" type="button" id="sidebarToggle"
+                        aria-controls="app-sidebar" aria-expanded="true" title="Скрыть или показать меню">
+                    {{ nav_icon('menu') }}
+                    <span class="sr-only">Меню</span>
+                </button>
+                <span class="topbar-pulse" aria-hidden="true"></span>
+                <span>Локальный рабочий контур</span>
+            </div>
+            <div class="topbar-tools">
+                {% if nav_badges.anki_ready and nav_badges.anki_ready > 0 %}
+                <a class="top-chip top-chip-info" href="{{ url_for('anki') }}" title="Карточки к повторению">
+                    {{ nav_icon('layers') }} <span>К повторению</span> <b>{{ nav_badges.anki_ready }}</b>
+                </a>
+                {% endif %}
+                <form method="post" action="{{ url_for('settings_theme') }}" class="theme-toggle-form">
+                    {{ csrf_field() }}
+                    <input type="hidden" name="next" value="{{ request.path }}">
+                    <button type="submit" class="top-icon-btn" title="{{ 'Переключить на светлую тему' if theme == 'light' else 'Переключить на тёмную тему' }}" aria-label="Переключить тему">
+                        <span class="theme-dot" aria-hidden="true"></span>
+                        <span class="top-icon-label">{{ 'Светлая' if theme == 'light' else 'Тёмная' }}</span>
+                    </button>
+                </form>
+                <a class="top-icon-btn" href="{{ url_for('settings') }}" title="Настройки" aria-label="Настройки">
+                    {{ nav_icon('sliders') }}
+                </a>
+            </div>
+        </header>
+
+        <main class="main" id="main-content" tabindex="-1">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    <div class="flash-stack">
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ category }}">{{ message }}</div>
+                    {% endfor %}
+                    </div>
+                {% endif %}
+            {% endwith %}
+            {% block content %}{% endblock %}
+        </main>
+    </div>
 </div>
+
+<nav class="mobile-tabs" aria-label="Быстрый переход">
+    {% for endpoint, label, icon in [('dashboard','Сегодня','sun'), ('anki','Карточки','layers'), ('tracker','Привычки','check'), ('calendar','План','calendar'), ('sleep','Сон','moon')] %}
+    <a href="{{ url_for(endpoint) }}" class="mobile-tab{% if request.endpoint == endpoint %} active{% endif %}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>
+        {{ nav_icon(icon) }}<span>{{ label }}</span>
+    </a>
+    {% endfor %}
+</nav>
 
 <script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
