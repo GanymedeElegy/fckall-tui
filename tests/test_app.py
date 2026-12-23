@@ -533,6 +533,42 @@ class DeckApiTests(unittest.TestCase):
         self.assertIn('Японский::Кана', page)
         self.assertEqual(models.query_one('SELECT COUNT(*) AS c FROM cards')['c'], 3)
 
+    def test_anki_media_reimport_and_playback(self):
+        import re
+        import test_anki_import as f
+        import zstandard
+        from anki.import_export_pb2 import MediaEntries
+
+        fields = ['[sound:cat.mp3]', '<img src="cat%20photo.png"> [sound:missing.wav]']
+        blob = f.collection([f.note(1, f.MODEL_BASIC, fields)], [f.card(1, 1)])
+        self.upload(f.package(blob))
+        models.execute('UPDATE cards SET repetitions=9')
+        files = {'0': b'sound', '1': b'image', 'media': b'{"0":"cat.mp3","1":"cat photo.png"}'}
+        page = self.upload(f.package(blob, extra=files)).get_data(as_text=True)
+        self.assertEqual([r['repetitions'] for r in models.query('SELECT repetitions FROM cards')], [9])
+        self.assertIn('[звук]', page)
+        self.assertLess(page.index('<audio'), page.index('class="study-back'))
+        self.assertGreater(page.index('class="anki-image'), page.index('class="study-back'))
+        audio, image = re.findall(r'src="(/anki/media/[^" ]+)"', page)
+        with self.client.get(audio, headers={'Range': 'bytes=1-3'}) as response:
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.mimetype, 'audio/mpeg')
+            self.assertEqual(response.data, b'oun')
+        with self.client.get(image) as response:
+            self.assertEqual(response.mimetype, 'image/png')
+            self.assertEqual(response.data, b'image')
+        self.assertEqual(self.client.get('/anki/media/cat.mp3').status_code, 404)
+
+        manifest = MediaEntries()
+        manifest.entries.add(name='cat.mp3')
+        compress = zstandard.ZstdCompressor().compress
+        modern = f.collection([f.note(2, f.MODEL_BASIC, fields)], [f.card(2, 2)])
+        package = f.package(compress(modern), 'collection.anki21b', {
+            'media': compress(manifest.SerializeToString()), '0': compress(b'other sound')})
+        page = self.upload(package).get_data(as_text=True)
+        self.assertEqual(page.count('<audio'), 2)
+        self.assertEqual(page.count(audio), 1)
+
     def test_repeated_upload_does_not_double_cards(self):
         content = self.simple_package(2)
         self.upload(content)

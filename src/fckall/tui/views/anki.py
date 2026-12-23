@@ -6,6 +6,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, DataTable, Static
 
+from fckall.core.anki_media import plain_text
 from fckall.services import anki as anki_service
 from fckall.services.errors import ServiceError
 from fckall.tui.modals.confirm import ConfirmModal
@@ -98,7 +99,10 @@ class AnkiView(BaseSectionView):
 
     def _current_card(self):
         queue = self._state.get("queue", [])
-        return queue[0] if queue else None
+        if not queue:
+            return None
+        card = queue[0]
+        return {**card, 'question': plain_text(card['question']), 'answer': plain_text(card['answer'])}
 
     def _render_study_card(self) -> None:
         card = self._current_card()
@@ -163,8 +167,8 @@ class AnkiView(BaseSectionView):
         for c in self._cards:
             ct.add_row(
                 str(c["id"]),
-                (c["question"] or "").replace("\n", " ")[:34],
-                (c["answer"] or "").replace("\n", " ")[:30],
+                plain_text(c["question"] or "").replace("\n", " ")[:34],
+                plain_text(c["answer"] or "").replace("\n", " ")[:30],
                 f"{c['interval_days']:.0f}д",
             )
         if self._cards:

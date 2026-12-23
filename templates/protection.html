@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Защитный контур — Супер-дисциплина{% endblock %}
 {% block content %}
+{% for signal in signals %}<p class="card">{{ signal }} · <a href="{{ url_for('sleep') }}">Проверить режим</a></p>{% endfor %}
 <h1 class="page-title">Защитный контур</h1>
 <p class="page-subtitle">Твой риск в переборе, а не в недоборе. Потолок нагрузки обязателен так же, как минимум.</p>
 
@@ -11,8 +12,8 @@
     <h3>Основные настройки</h3>
     <div class="form-row mb-2">
         <div><label class="form-label">Потолок нагрузки в неделю</label><input class="form-control" form="saveForm" name="weekly_load_ceiling" value="{{ settings['weekly_load_ceiling'] }}" placeholder="например, 6 блоков"></div>
-        <div><label class="form-label">Сон, минимум (часов)</label><input class="form-control" form="saveForm" type="number" name="sleep_min" value="{{ settings['sleep_min'] }}"></div>
-        <div><label class="form-label">Сон, максимум (часов)</label><input class="form-control" form="saveForm" type="number" name="sleep_max" value="{{ settings['sleep_max'] }}"></div>
+        <div><label class="form-label">Сон, минимум (часов)</label><input class="form-control" form="saveForm" type="number" step="0.5" name="sleep_min" value="{{ settings['sleep_min'] }}"></div>
+        <div><label class="form-label">Сон, максимум (часов)</label><input class="form-control" form="saveForm" type="number" step="0.5" name="sleep_max" value="{{ settings['sleep_max'] }}"></div>
     </div>
     <div class="form-row mb-2">
         <div><label class="form-label">Полностью свободный день</label><input class="form-control" form="saveForm" name="free_day" value="{{ settings['free_day'] }}" placeholder="Воскресенье"></div>

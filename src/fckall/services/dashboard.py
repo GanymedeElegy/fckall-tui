@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from fckall.core import agenda
 from fckall.core import models
 from fckall.services.analysis import get_skip_reminders
+from fckall.services import sleep
 from fckall.services.constants import (
     IMPLEMENTATION_PHASES,
     MONTHS,
@@ -26,7 +27,10 @@ def get_nav_badges():
     )["c"]
     anki_summary = models.anki_today_summary()
     active_skip_count = len(get_skip_reminders(recent_only=True))
+    rhythm = sleep.daily_context()
     return {
+        'rhythm': rhythm,
+        'sleep': int(bool(rhythm and rhythm['active'] and (rhythm['morning'] or (rhythm['evening'] and not rhythm['checked'])))),
         "open_habits": open_habits_today,
         "anki_ready": anki_summary["ready"],
         "active_skips": active_skip_count,
@@ -138,7 +142,10 @@ def get_dashboard_state(week=None):
     for step in ritual_rows:
         ritual_map.setdefault(step["block"], []).append(dict(step))
 
+    rhythm = sleep.daily_context()
     return {
+        'rhythm': rhythm,
+        'sleep_trend': sleep.compare(day_key) if rhythm and rhythm['active'] else None,
         "criteria": criteria,
         "stats": stats,
         "week_start": ws,

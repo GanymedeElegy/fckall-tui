@@ -15,7 +15,7 @@ fi
 
 # Flask 3.1+ проверяет, что запрос пришёл на локальный адрес (TRUSTED_HOSTS).
 if ! "$PY" -c 'from importlib.metadata import version
-import certifi, fckall, icalendar, openpyxl, recurring_ical_events
+import certifi, fckall, icalendar, openpyxl, recurring_ical_events, zstandard
 from flask import Flask
 assert tuple(map(int, version("Flask").split(".")[:2])) >= (3, 1)' 2>/dev/null; then
     echo 'Устанавливаю недостающие зависимости…'

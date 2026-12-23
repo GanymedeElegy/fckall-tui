@@ -1,4 +1,13 @@
 {% extends "base.html" %}
+{% macro content_with_media(text) -%}
+    {%- for kind, value in text|anki_parts -%}
+        {%- if kind == 'image' -%}
+            <img class="anki-image" loading="lazy" src="{{ value }}" alt="Изображение карточки">
+        {%- elif kind == 'audio' -%}
+            <audio controls preload="none" src="{{ value }}" aria-label="Звук карточки"></audio>
+        {%- else -%}{{ value }}{%- endif -%}
+    {%- endfor -%}
+{%- endmacro %}
 {% block title %}Карточки Anki — F#CK ALL{% endblock %}
 {% block content %}
 <header class="page-head">
@@ -28,11 +37,11 @@
              data-card="{{ card['id'] }}" data-state="{{ card['state'] }}"
              data-state-label="{{ state_labels[card['state']] }}">
         <div class="anki-face anki-face-front">
-            {% if card.front.main %}<p class="study-question anki-lead">{{ card.front.main }}</p>{% endif %}
+            {% if card.front.main %}<p class="study-question anki-lead">{{ content_with_media(card.front.main) }}</p>{% endif %}
             {% if card.front.extra %}
             <div class="anki-front-extra">
                 {% for field in card.front.extra %}
-                <span class="anki-chip anki-chip-{{ field.kind }}">{{ field.value }}</span>
+                <span class="anki-chip anki-chip-{{ field.kind }}">{{ content_with_media(field.value) }}</span>
                 {% endfor %}
             </div>
             {% endif %}
@@ -43,20 +52,21 @@
             <div class="anki-fields">
                 {% for field in card.back.fields %}
                 <div class="anki-field anki-field-{{ field.kind }}">
+                    {% set body = content_with_media(field.value) %}
                     {% if field.kind == 'translation' %}
-                    <p class="anki-translation">{{ field.value }}</p>
+                    <p class="anki-translation">{{ body }}</p>
                     {% elif field.kind == 'transcription' %}
-                    <p class="anki-transcription">{{ field.value }}</p>
+                    <p class="anki-transcription">{{ body }}</p>
                     {% elif field.kind == 'context' %}
-                    <blockquote class="anki-context">{{ field.value }}</blockquote>
+                    <blockquote class="anki-context">{{ body }}</blockquote>
                     {% elif field.kind == 'article' %}
-                    <p class="anki-article">{{ field.value }}</p>
+                    <p class="anki-article">{{ body }}</p>
                     {% elif field.kind == 'synonyms' %}
-                    <p class="anki-synonyms">{{ field.value }}</p>
+                    <p class="anki-synonyms">{{ body }}</p>
                     {% elif field.kind == 'source' %}
-                    <p class="anki-source">{{ field.value }}</p>
+                    <p class="anki-source">{{ body }}</p>
                     {% else %}
-                    <p class="anki-text">{{ field.value }}</p>
+                    <p class="anki-text">{{ body }}</p>
                     {% endif %}
                 </div>
                 {% endfor %}
@@ -125,7 +135,7 @@
 
     <section class="card">
         <h2 id="import">Загрузить колоду Anki</h2>
-        <p class="muted">Поддерживаются <code>.apkg</code>, <code>.colpkg</code>, <code>.anki2</code> и <code>.anki21</code>. Переносятся тексты карточек, теги и состояние повторений: срок, ease и число повторов. Картинки и звук не переносятся — колода остаётся текстовой.</p>
+        <p class="muted">Для картинок и звука экспортируйте <code>.apkg</code> или <code>.colpkg</code> с медиафайлами. Уже добавленную колоду можно загрузить повторно без сброса прогресса. Отдельные файлы <code>.anki2</code> и <code>.anki21</code> не содержат вложений.</p>
         <form method="post" action="{{ url_for('anki_import') }}" enctype="multipart/form-data">
             {{ csrf_field() }}
             <label class="form-label" for="deck-file">Файл колоды</label>

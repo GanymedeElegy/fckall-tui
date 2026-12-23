@@ -15,10 +15,9 @@ dependencies = [
     "icalendar>=6.3.2,<7",
     "recurring-ical-events>=3.6,<4",
     "textual>=3.0,<4",
+    "anki==26.11",
+    "zstandard>=0.22",
 ]
-
-[project.optional-dependencies]
-anki-zstd = ["zstandard>=0.22"]
 
 [project.scripts]
 fckall = "fckall.tui.cli:main"

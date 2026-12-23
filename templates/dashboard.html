@@ -1,6 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Сегодня — F#CK ALL{% endblock %}
 {% block content %}
+{% import '_sleep_actions.html' as sleep_actions with context %}
+{% if rhythm and rhythm.active %}
+<section class="card">
+    <a href="{{ url_for('sleep') }}">Режим сна · {{ rhythm.plan.bed }} → {{ rhythm.plan.wake }}</a>
+    {% if rhythm.morning %}<a class="btn btn-secondary" href="{{ url_for('sleep', _anchor='diary') }}">Записать ночь</a>
+    {% else %} · Последний кофе {{ rhythm.cutoff }}{% endif %}
+    {% if rhythm.drift is not none %} · Подъём {{ '%+d'|format(rhythm.drift) }} мин{% endif %}
+    {% if rhythm.week.sri is not none %} · Регулярность ≈ {{ rhythm.week.sri }}/100{% endif %}
+    {{ sleep_actions.recovery(rhythm) }}
+    {{ sleep_actions.evening(rhythm, sleep_trend) }}
+</section>
+{% endif %}
 <section class="day-hero">
     <div class="hero-copy">
         <p class="eyebrow">{{ date_label }}</p>
@@ -337,7 +349,8 @@
                     <div class="routine-info">
                         <span class="routine-name">{{ h.name }}</span>
                         <span class="routine-sub">
-                            {% if h.goal_name %}{{ h.goal_name }}
+                            {% if rhythm and rhythm.minimum and h.goal_minimum %}Минимум: {{ h.goal_minimum }}
+                            {% elif h.goal_name %}{{ h.goal_name }}
                             {% else %}Нажмите ✔ или ✘ сразу после блока{% endif %}
                         </span>
                     </div>

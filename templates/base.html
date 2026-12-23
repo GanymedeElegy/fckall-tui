@@ -23,7 +23,7 @@
         ('anki', 'Карточки', 'Интервальное повторение Anki', 'layers', nav_badges.anki_ready, 'info'),
         ('tracker', 'Привычки', 'Отметки ✔ / ✘ и причины', 'check', nav_badges.open_habits, 'accent'),
         ('calendar', 'Календарь', 'Блоки недели и Google Calendar', 'calendar', 0, ''),
-        ('sleep', 'Режим сна', 'Дневник, подъём и окно сна', 'moon', 0, ''),
+        ('sleep', 'Режим сна', 'Дневник, подъём и окно сна', 'moon', nav_badges.sleep, 'info'),
     ]),
     ('Рост', 'Что развиваем и как восстанавливаемся', [
         ('goals', 'Цели', 'Приоритеты A/B/C, норма и минимум', 'target', 0, ''),
@@ -166,6 +166,12 @@
                     </div>
                 {% endif %}
             {% endwith %}
+            {% set night = nav_badges.rhythm %}
+            {% if night and night.active and not night.checked %}
+            <aside class="card sleep-banner" hidden data-bed="{{ night.bed_at.isoformat() }}" data-start="{{ night.buffer.isoformat() }}">
+                <a href="{{ url_for('sleep', _anchor='shutdown') }}">Завершить день →</a> <span></span> · Приглушите свет и отложите новые дела.
+            </aside>
+            {% endif %}
             {% block content %}{% endblock %}
         </main>
     </div>
@@ -181,6 +187,7 @@
 
 <script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+<script src="{{ url_for('static', filename='js/sleep.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

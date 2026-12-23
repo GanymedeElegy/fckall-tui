@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta
 
 from fckall.core import anki
 from fckall.core import anki_core
+from fckall.core import anki_media
 
 # Корень репозитория (три уровня выше src/fckall/core/models.py).
 PROJECT_ROOT = os.path.dirname(
@@ -392,7 +393,37 @@ CREATE TABLE IF NOT EXISTS settings (
 # IF NOT EXISTS ничего не меняет, поэтому новая колонка появится только
 # через шаг в MIGRATIONS. Номер текущей версии хранится в самом файле базы
 # (PRAGMA user_version), а не в настройках: он нужен ещё до их появления.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
+
+
+def migration_sleep_plan(conn):
+    from fckall.core.sleep import night_from_row
+    for key, definition in {
+        'baseline_wake_time': "TEXT DEFAULT ''", 'shift_started_at': "TEXT DEFAULT ''",
+        'shift_step_min': 'INTEGER DEFAULT 30', 'shift_every_days': 'INTEGER DEFAULT 2',
+        'caffeine_cutoff_hours': 'INTEGER DEFAULT 9', 'wind_down_min': 'INTEGER DEFAULT 60',
+        'ritual': "TEXT DEFAULT ''", 'minimum_date': "TEXT DEFAULT ''",
+    }.items():
+        ensure_column(conn, 'sleep_profile', key, definition)
+    needs_backfill = 'previous_hours' not in columns(conn, 'sleep_diary')
+    for key, definition in {
+        'late_reason': "TEXT DEFAULT ''", 'morning_light': 'INTEGER DEFAULT 0',
+        'nap_min': 'INTEGER DEFAULT 0', 'planned_wake': 'TEXT', 'planned_bed': 'TEXT',
+        'previous_hours': 'REAL', 'target_min': 'INTEGER', 'cutoff_hours': 'INTEGER',
+    }.items():
+        ensure_column(conn, 'sleep_diary', key, definition)
+    conn.execute('CREATE TABLE IF NOT EXISTS sleep_evening_checkins ('
+                 'wake_date TEXT PRIMARY KEY, bed_checkin_at TEXT, checklist_json TEXT)')
+    if not needs_backfill:
+        return
+    for row in conn.execute('SELECT * FROM sleep_diary WHERE planned_wake IS NULL').fetchall():
+        value = night_from_row(row)
+        if value:
+            conn.execute('UPDATE sleep_diary SET previous_hours=(SELECT sleep_hours FROM '
+                         'recovery_markers WHERE date=wake_date) WHERE id=?', (row['id'],))
+            conn.execute('INSERT INTO recovery_markers(date,sleep_hours) VALUES (?,?) '
+                         'ON CONFLICT(date) DO UPDATE SET sleep_hours=excluded.sleep_hours',
+                         (row['wake_date'], round(value['asleep_min']/60, 1)))
 
 
 def migration_anki_core(conn):
@@ -476,6 +507,7 @@ MIGRATIONS = [
     (3, migration_sleep),
     (4, migration_fsrs),
     (5, migration_anki_core),
+    (6, migration_sleep_plan),
 ]
 
 
@@ -1087,6 +1119,14 @@ def check_stop_signals():
         return values
 
     signals = []
+    from fckall.core.sleep import delta
+    nights = query('SELECT * FROM sleep_diary WHERE wake_date BETWEEN ? AND ? ORDER BY wake_date DESC LIMIT 3',
+                   (str(today - timedelta(days=3)), str(today)))
+    if len(nights) == 3 and (date.fromisoformat(nights[0]['wake_date']) - date.fromisoformat(nights[2]['wake_date'])).days == 2:
+        if all((r['sleepiness'] or 0) >= 4 for r in nights):
+            signals.append('Сильная сонливость три дня подряд — приостановите окно сна и обратитесь к врачу')
+        if all(r['planned_wake'] and abs(delta(r['wake_time'], r['planned_wake'])) > 90 for r in nights):
+            signals.append('Отклонение подъёма больше 90 минут три дня подряд — пересмотрите шаг режима')
     sleep = recent_values("sleep_hours", 3)
     if all(value is not None and value < 6 for value in sleep):
         signals.append("Сон меньше 6 часов три дня подряд")
@@ -1349,16 +1389,25 @@ def import_deck(name, cards, source=""):
     файла не удваивает колоду. Карточки без guid добавляются всегда.
     """
     deck_id = ensure_deck(name, source)
-    known = {row["guid"] for row in query(
-        "SELECT guid FROM cards WHERE deck_id = ? AND guid != ''", (deck_id,))}
+    known = {row['guid']: row['id'] for row in query(
+        "SELECT id, guid FROM cards WHERE deck_id = ? AND guid != ''", (deck_id,))}
     added = skipped = 0
+    updates = {'question': [], 'answer': []}
     for card in cards:
         guid = card.get("guid") or ""
         if guid and guid in known:
+            # Restore legacy placeholders only if the original side still matches.
+            if known[guid]:
+                for side in updates:
+                    value = card[side]
+                    legacy = anki_media.plain_text(value)
+                    if legacy != value:
+                        updates[side].append((value, known[guid], legacy))
+            known[guid] = None
             skipped += 1
             continue
         if guid:
-            known.add(guid)
+            known[guid] = None
         execute(
             "INSERT INTO cards(deck_id, question, answer, guid, tags, state, step, due_at, "
             "due_date, interval_days, ease_factor, repetitions, lapses, suspended) "
@@ -1369,6 +1418,10 @@ def import_deck(name, cards, source=""):
              card["lapses"], card.get("suspended", 0)),
         )
         added += 1
+    if any(updates.values()):
+        with transaction() as conn:
+            for side, rows in updates.items():
+                conn.executemany(f'UPDATE cards SET {side}=? WHERE id=? AND {side}=?', rows)
     return deck_id, added, skipped
 
 

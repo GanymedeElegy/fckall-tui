@@ -2,6 +2,7 @@
 data.db
 *.db
 *.db.anki2
+*.db.media/
 *.db-journal
 *.db-wal
 *.db-shm

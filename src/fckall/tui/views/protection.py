@@ -90,7 +90,11 @@ class ProtectionView(BaseSectionView):
         def _on_submit(data: dict | None) -> None:
             if not data:
                 return
-            analysis_service.save_protection({k: str(v) for k, v in data.items()})
+            try:
+                analysis_service.save_protection({k: str(v) for k, v in data.items()})
+            except ServiceError as exc:
+                self.notify_err(str(exc))
+                return
             self.notify_ok("Параметры защитного контура сохранены.")
             self.refresh_data()
 

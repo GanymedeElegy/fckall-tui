@@ -1,6 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Энерго-аудит — Супер-дисциплина{% endblock %}
 {% block content %}
+{% if sleep_trend.groups.values()|select|list %}
+<section class="card">
+    <h3>Сон и энергия · 42 дня по выбранную дату</h3>
+    <table class="table"><thead><tr><th>Отбой / кофеин</th><th>Утро</th><th>День</th><th>Вечер</th></tr></thead>
+    <tbody>{% for label, days in sleep_trend.groups.items() %}<tr><td>{{ label }}</td>
+    {% for key in ['morning','day','evening'] %}<td>{% if days[key] %}{{ days[key].avg }} ({{ days[key].n }}){% else %}—{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+    <small>Средняя энергия из 5 (дни). В окне — ±30 минут от плана, позже — более чем на полчаса. Сравнение показывает связь, но не устанавливает причину.</small>
+</section>{% endif %}
 <h1 class="page-title">Энерго-аудит</h1>
 <p class="page-subtitle">Первые 7 дней — три раза в день (утро, день, вечер) оценка энергии 1–5. Блоки A ставятся в окна с устойчиво высокой энергией.</p>
 

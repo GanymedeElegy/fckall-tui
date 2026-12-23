@@ -184,6 +184,10 @@ class DashboardView(BaseSectionView):
             if latest
             else "Маркеры восстановления: нет записей"
         )
+        rhythm = state.get('rhythm')
+        if rhythm and rhythm['active']:
+            plan = rhythm['plan']
+            rec_str += f" · План сна {plan['bed']} → {plan['wake']}"
         self.query_one("#dash-report", Static).update(f"{rep_str}\n{rec_str}")
 
     def _selected_habit(self):

@@ -8,6 +8,8 @@
 
 from datetime import date, datetime, time, timedelta
 from statistics import median
+from collections import Counter
+from math import ceil
 
 MIN_WINDOW_MIN = 360          # самостоятельный протокол не сокращает окно ниже 6 часов
 MAX_WINDOW_MIN = 720
@@ -35,6 +37,100 @@ def clock_text(minutes):
 
 def shifted(text, delta):
     return clock_text(clock(text) + delta)
+
+
+def delta(actual, expected):
+    return (clock(actual) - clock(expected) + 720) % 1440 - 720
+
+
+def usual_wake(rows, fallback):
+    if not rows:
+        return fallback
+    anchor = rows[-1]['wake_time']
+    return shifted(anchor, round(median(delta(r['wake_time'], anchor) for r in rows[-7:])))
+
+
+def shift_plan(profile, rows):
+    """Воспроизводим шаги по утрам после старта. Просмотр страницы не двигает план."""
+    target = profile['target_wake_time']
+    duration = profile['target_sleep_minutes']
+    if profile['window_mode'] != 'shift':
+        return schedule(target, profile['window_tib_min'] or duration)
+    base = profile['baseline_wake_time']
+    distance = delta(base, target)
+    step, days = profile['shift_step_min'], profile['shift_every_days']
+    total = max(1, ceil(distance / step))
+    index, hits, previous = 1, 0, None
+    wake = shifted(base, -min(step, distance))
+    for row in rows:
+        if row['wake_date'] <= profile['shift_started_at']:
+            continue
+        day = date.fromisoformat(row['wake_date'])
+        if previous is None or day - previous != timedelta(days=1):
+            hits = 0
+        previous = day
+        value = night_from_row(row)
+        alert = row['sleepiness']
+        rested = (alert is not None and alert <= 2) if step == 45 else (alert or 0) < 4
+        ok = (value and value['asleep_min'] >= max(420, duration - 60)
+              and rested and abs(delta(row['wake_time'], wake)) <= 20
+              and delta(row['bed_time'], shifted(wake, -duration)) <= 45)
+        hits = hits + 1 if ok else 0
+        if hits >= days:
+            if index == total:
+                return dict(schedule(target, duration), complete=True)
+            index += 1
+            wake = shifted(base, -min(index * step, distance))
+            hits = 0
+    return dict(schedule(wake, duration), step=index, total=total, hits=hits,
+                remaining=(total-index+1)*days-hits)
+
+
+def regularity_index(rows):
+    """Приближение SRI по интервалам засыпания → подъём, без времени WASO и дремоты."""
+    scores = []
+    previous = None
+    for row in rows:
+        day = date.fromisoformat(row['wake_date'])
+        start = (clock(row['bed_time']) + row['sleep_latency_min']) % 1440
+        length = (clock(row['wake_time']) - start) % 1440
+        if previous and day - previous[0] == timedelta(days=1):
+            _, left, size = previous
+            overlap = sum(max(0, min(left+size, s+length)-max(left, s))
+                          for s in (start-1440, start, start+1440))
+            scores.append(100 - 200 * (size + length - 2*overlap) / 1440)
+        previous = day, start, length
+    return max(0, round(sum(scores)/len(scores))) if scores else None
+
+
+def summarize(rows, reference, target):
+    """Календарная неделя; пропущенные дни не являются ни срывом, ни возвратом."""
+    end = date.fromisoformat(str(reference))
+    week, offsets, lengths = [], [], []
+    debt = returns = 0
+    previous = None
+    for r in rows:
+        day = date.fromisoformat(r['wake_date'])
+        age = (end-day).days
+        value = night_from_row(r)
+        if not value or not 0 <= age < 7:
+            continue
+        week.append(r)
+        minutes = value['asleep_min']
+        lengths.append(minutes)
+        debt = max(0, debt + ((r['target_min'] or target)-minutes-r['nap_min']) * .85**age)
+        if r['planned_wake']:
+            offsets.append(abs(delta(r['wake_time'], r['planned_wake'])))
+        late = delta(r['bed_time'], r['planned_bed']) if r['planned_bed'] else None
+        if previous == day-timedelta(days=1) and late is not None and abs(late) <= 30 and minutes >= 420:
+            returns += 1
+        previous = day if minutes < 360 or (late is not None and late > 45) else None
+    reasons = Counter(r['late_reason'] for r in week if r['late_reason'])
+    reason, count = reasons.most_common(1)[0] if reasons else ('', 0)
+    return dict(n=len(week), mean=round(sum(lengths)/60/len(week), 1) if week else None,
+                sri=regularity_index(week), debt=round(debt/60, 1), returns=returns,
+                drift=round(median(offsets)) if offsets else None, maximum=max(offsets, default=None),
+                reason=reason, count=count, light=sum(r['morning_light'] for r in week))
 
 
 def night(wake_date, bed_time, wake_time, latency_min, night_wake_min):

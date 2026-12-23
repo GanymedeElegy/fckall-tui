@@ -94,6 +94,17 @@
     {% endif %}
 </div>
 
+{% if sleep_week.n %}
+{% import '_sleep_actions.html' as actions with context %}
+<section class="card">
+    <h3>Режим сна за неделю</h3>
+    {{ actions.summary(sleep_week) }}
+    {% for name in ['В окне','Позже'] %}{% set sample = sleep_trend.groups[name].habits %}
+    {% if sample %}<p>{{ name }} · выполнено {{ sample.avg }}% отмеченных привычек ({{ sample.n }} дн.)</p>{% endif %}{% endfor %}
+    <p>{{ sleep_week.correction }}</p>
+    <button type="button" class="btn btn-secondary" data-correction="{{ sleep_week.correction }}">Подставить корректировку</button>
+</section>
+{% endif %}
 <div class="card">
     <h3>Одна корректировка на следующую неделю</h3>
     <form method="post" action="{{ url_for('weekly_review_save') }}">

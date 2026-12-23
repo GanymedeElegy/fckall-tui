@@ -1458,6 +1458,15 @@ body.theme-light .day-hero .btn-ghost { background: var(--panel); }
 }
 
 /* Режим сна: спокойный экран без оценок и серий. */
+.sleep-banner[hidden] { display: none; }
+.sleep-banner { border-inline-start: 3px solid var(--accent); }
+.sleep-checklist { display: grid; gap: 12px; margin-block: 12px; }
+.sleep-checklist .btn { justify-self: start; }
+.sleep-progress { width: 100%; accent-color: var(--accent); margin-top: 14px; }
+.sleep-band { display: grid; grid-template-columns: 44px minmax(60px, 1fr) 104px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.sleep-band > div { height: 11px; background: var(--border); position: relative; border-radius: 4px; }
+.sleep-band i { position: absolute; height: 100%; background: var(--accent); border-radius: 4px; }
+.sleep-band > div::after { content: ''; position: absolute; left: 66.667%; top: -4px; bottom: -4px; border-left: 1px dashed currentColor; }
 .sleep-hero {
     display: flex;
     align-items: center;
@@ -2009,6 +2018,8 @@ body.theme-light {
 /* ---------- Карточка Anki: смысловые поля ---------- */
 .anki-face { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .anki-face .anki-lead { text-align: center; margin: 0; }
+.study-card .anki-image, .study-card audio { display: block; max-width: 100%; margin: .65rem auto; }
+.study-card .anki-image { max-height: 45vh; object-fit: contain; border-radius: 8px; }
 .anki-front-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .anki-chip {
     display: inline-block;

@@ -1,0 +1,36 @@
+{% macro evening(r, trend) %}
+{% if r.checked %}
+<p>Отбой отмечен. Утром останется проверить время и записать ночь.</p>
+{% else %}
+<details class="sleep-more" {% if r.evening %}open{% endif %} id="shutdown">
+    <summary>Завершить день · {{ r.buffer.strftime('%H:%M') }}</summary>
+    {% if trend and trend.messages %}<p>{{ trend.messages|join(' ') }} <small>Ваши наблюдения за 42 дня. Связь не доказывает причину.</small></p>{% endif %}
+    <form method="post" action="{{ url_for('sleep_evening') }}" class="sleep-checklist">
+        {{ csrf_field() }}
+        {% for item in r.ritual %}<label><input type="checkbox" name="done" value="{{ item }}"> {{ item }}</label>{% endfor %}
+        <button class="btn btn-primary">Иду спать</button>
+    </form>
+</details>
+{% endif %}
+{% endmacro %}
+
+{% macro recovery(r) %}
+{% if r.recovery or r.minimum %}
+<div class="sleep-protocol-box">
+    <strong>Мягкий возврат · сегодня можно сделать меньше</strong>
+    <p>Оставьте время на полноценный сон. Если вы отдохнули, ориентируйтесь на подъём в {{ r.plan.wake }} ±30 минут. Если клонит в сон, иногда помогает короткий отдых до 20 минут в первой половине дня.</p>
+    {% if r.sleepy %}<p>При сильной сонливости не садитесь за руль, отложите сдвиг и обсудите состояние с врачом.</p>{% endif %}
+    <form method="post" action="{{ url_for('sleep_minimum') }}">
+        {{ csrf_field() }}
+        <button class="btn btn-secondary" name="reset" value="{{ '1' if r.minimum else '' }}">{{ 'Вернуть обычный план' if r.minimum else 'Сегодня — минимумы привычек' }}</button>
+        <button type="button" class="btn btn-secondary" data-rest>Таймер отдыха · 20 мин</button>
+    </form>
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro summary(w) %}
+<p>{{ w.n }} из 7 ночей · в среднем {{ w.mean }} ч · возвратов на следующую ночь: {{ w.returns }} · утренний свет: {{ w.light }} дн.</p>
+<p>Регулярность ≈ {{ w.sri if w.sri is not none else '—' }}/100 · отклонение подъёма {{ w.drift if w.drift is not none else '—' }} мин (макс. {{ w.maximum if w.maximum is not none else '—' }}) · оценка недосыпа {{ w.debt }} ч</p>
+{% if w.reason %}<p>Чаще всего мешало: {{ w.reason }} ({{ w.count }}).</p>{% endif %}
+{% endmacro %}

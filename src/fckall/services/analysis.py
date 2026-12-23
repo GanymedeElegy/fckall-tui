@@ -12,6 +12,7 @@ from datetime import date, datetime, time, timedelta
 
 from fckall.core import excel_import
 from fckall.core import models
+from fckall.services import sleep
 from fckall.services.constants import (
     OBSESSIVENESS_QUESTIONS,
     PERIOD_LABELS,
@@ -145,7 +146,9 @@ def get_weekly_review(week=None):
         else None
     )
     avg_return = round(sum(returns) / len(returns), 1) if returns else None
+    sunday = str(monday + timedelta(days=6))
     return {
+        'sleep_week': sleep.week(sunday), 'sleep_trend': sleep.compare(sunday, 7),
         "week_start": ws,
         "prev_week": prev_ws,
         "next_week": next_ws,
@@ -189,7 +192,11 @@ def get_skip_protocol():
         "LEFT JOIN habits h ON h.id = s.habit_id ORDER BY s.date DESC, s.id DESC"
     )
     habits = models.query("SELECT id, name FROM habits ORDER BY id")
+    recent = models.query('SELECT sleep_hours FROM recovery_markers WHERE date BETWEEN ? AND ? '
+                          'AND sleep_hours IS NOT NULL', (str(date.today()-timedelta(days=2)), models.today_str()))
     return {
+        'recent_sleep': round(sum(r[0] for r in recent)/len(recent), 1) if recent else None,
+        'sleep_count': len(recent), 'sleep_week': sleep.week(models.today_str()),
         "skips": skips,
         "habits": habits,
         "reminders": get_skip_reminders(),
@@ -273,7 +280,8 @@ def save_marker(date_str=None, sleep_hours=None, resting_pulse=None, wellbeing=N
     models.execute(
         "INSERT INTO recovery_markers (date, sleep_hours, resting_pulse, wellbeing) "
         "VALUES (?, ?, ?, ?) "
-        "ON CONFLICT(date) DO UPDATE SET sleep_hours=excluded.sleep_hours, "
+        "ON CONFLICT(date) DO UPDATE SET sleep_hours=CASE WHEN EXISTS "
+        "(SELECT 1 FROM sleep_diary WHERE wake_date=excluded.date) THEN sleep_hours ELSE excluded.sleep_hours END, "
         "resting_pulse=excluded.resting_pulse, wellbeing=excluded.wellbeing",
         (day, *values),
     )
@@ -281,7 +289,9 @@ def save_marker(date_str=None, sleep_hours=None, resting_pulse=None, wellbeing=N
 
 
 def delete_marker(marker_id):
-    models.execute("DELETE FROM recovery_markers WHERE id = ?", (marker_id,))
+    with models.transaction() as conn:
+        conn.execute('DELETE FROM recovery_markers WHERE id=? AND date NOT IN (SELECT wake_date FROM sleep_diary)', (marker_id,))
+        conn.execute('UPDATE recovery_markers SET resting_pulse=NULL, wellbeing=NULL WHERE id=?', (marker_id,))
 
 
 # ---------------------------------------------------------------------------
@@ -327,6 +337,7 @@ def get_energy_audit(date_str=None):
         "entries": entries,
         "analysis": analysis,
         "audit_count": sum(row["n"] for row in analysis),
+        'sleep_trend': sleep.compare(day),
         "best_periods": best_periods,
         "audit_range": f"{first_day:%d.%m.%Y} — {last_day:%d.%m.%Y}" if first_day else None,
         "history": history,
@@ -401,6 +412,20 @@ def get_protection():
 
 def save_protection(settings_values, active_marker_ids=None, obs_flags=None):
     with models.transaction() as conn:
+        profile = conn.execute('SELECT * FROM sleep_profile WHERE id=1').fetchone()
+        if profile and ('sleep_min' in settings_values or 'sleep_max' in settings_values):
+            try:
+                low = max(420, round(float(settings_values.get('sleep_min') or 7)*60))
+                high = min(600, round(float(settings_values.get('sleep_max') or 10)*60))
+            except (ValueError, OverflowError) as exc:
+                raise ValidationError('Проверьте границы сна.') from exc
+            if low > high:
+                raise ValidationError('В диапазон должна попадать цель сна от 7 до 10 часов.')
+            target = max(low, min(high, profile['target_sleep_minutes']))
+            if target != profile['target_sleep_minutes']:
+                if profile['window_mode'] != 'stabilize':
+                    raise ValidationError('Сначала остановите программу сна или включите текущую цель в диапазон.')
+                conn.execute('UPDATE sleep_profile SET target_sleep_minutes=? WHERE id=1', (target,))
         for key in PROTECTION_SETTING_KEYS:
             if key in settings_values:
                 conn.execute(

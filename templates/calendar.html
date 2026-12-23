@@ -34,6 +34,7 @@
 {% endmacro %}
 
 {% block content %}
+{% if sleep_conflicts %}<p class="card">Сегодня на подготовку ко сну попадают: {{ sleep_conflicts|join(', ') }}. <a href="{{ url_for('sleep') }}">План сна →</a></p>{% endif %}
 <header class="page-head">
     <div>
         <p class="eyebrow">Планирование / Расписание</p>

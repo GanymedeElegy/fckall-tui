@@ -33,6 +33,7 @@ from markupsafe import Markup
 from werkzeug.serving import make_server
 
 from fckall.core import agenda
+from fckall.core import anki_media
 from fckall.core import google_calendar
 from fckall.core import models
 from fckall.services import (
@@ -187,8 +188,8 @@ def dashboard():
             "title": "Утро · Сон и план",
             "desc": "Внесите сон/пульс и посмотрите блоки дня.",
             "done": bool(state["fresh_marker"]),
-            "url": url_for("markers"),
-            "cta": "Маркеры",
+            "url": url_for("sleep", _anchor='diary') if state['rhythm'] and state['rhythm']['active'] else url_for('markers'),
+            "cta": "Записать ночь" if state['rhythm'] and state['rhythm']['active'] else "Маркеры",
         },
         {
             "step": "2",
@@ -303,7 +304,7 @@ def goals_toggle(goal_id):
 @app.route("/calendar")
 def calendar():
     state = calendar_service.get_calendar_state(week=request.args.get("week"), days=7)
-    return render_template("calendar.html", **state)
+    return render_template("calendar.html", sleep_conflicts=sleep_service.conflicts(sleep_service.daily_context()), **state)
 
 
 @app.route('/schedule/<view>')
@@ -516,6 +517,29 @@ def report_submit():
 # ---------------------------------------------------------------------------
 # 8. Карточки: планировщик Anki и импорт колод
 # ---------------------------------------------------------------------------
+@app.template_filter('anki_parts')
+def anki_parts(text):
+    for i, part in enumerate(anki_media.TOKEN.split(text)):
+        if i % 2:
+            mime = anki_media.TYPES.get(os.path.splitext(part)[1])
+            if mime:
+                yield mime.split('/')[0], url_for('anki_file', key=part)
+                continue
+            part = anki_media.placeholder(part)
+        yield 'text', part
+
+
+@app.get('/anki/media/<key>')
+def anki_file(key):
+    path = anki_media.directory(models.DB_PATH) / key
+    mime = anki_media.TYPES.get(path.suffix)
+    if not anki_media.KEY.fullmatch(key) or not mime or path.is_symlink() or not path.is_file():
+        abort(404)
+    response = send_file(path, mimetype=mime, conditional=True)
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
 @app.route("/anki", endpoint="anki")
 def anki_page():
     deck_id = request.args.get("deck", type=int)
@@ -560,6 +584,8 @@ def anki_import_file():
         if res["skipped"]:
             message += f" Уже были в колоде: {res['skipped']}."
         flash(message, "success")
+    if res['media_count']:
+        flash(f"Карточек с медиафайлами в архиве: {res['media_count']}.", 'info')
     return redirect(url_for("anki", deck=res["first_deck"]))
 
 
@@ -662,6 +688,9 @@ def sleep_diary():
             request.form.get("caffeine_time", ""),
             bool(request.form.get("alcohol")),
             request.form.get("note", ""),
+            late_reason=request.form.get('late_reason', ''), morning_light=bool(request.form.get('morning_light')),
+            nap_min=request.form.get('nap_min'), resting_pulse=request.form.get('resting_pulse'),
+            wellbeing=request.form.get('wellbeing'),
         )
         flash("Ночь записана.", "success")
     except ServiceError as err:
@@ -679,11 +708,48 @@ def sleep_diary_delete(entry_id):
 def sleep_profile():
     try:
         sleep_service.save_profile(request.form.get("target_wake_time"),
-                                   request.form.get("target_sleep_minutes"))
+                                   request.form.get("target_sleep_minutes"), request.form.get('cutoff', 9),
+                                   request.form.get('wind_down', 60), request.form.getlist('ritual'))
         flash("План обновлён.", "success")
     except ServiceError as err:
         flash(str(err), "danger")
     return redirect(url_for("sleep"))
+
+
+@app.post('/sleep/shift')
+def sleep_shift():
+    try:
+        sleep_service.start_shift(request.form.get('baseline'), request.form.get('pace'))
+        flash('План сдвига запущен.', 'success')
+    except ServiceError as err:
+        flash(str(err), 'danger')
+    return redirect(url_for('sleep'))
+
+
+@app.post('/sleep/evening-checkin')
+def sleep_evening():
+    try:
+        sleep_service.evening_checkin(request.form.getlist('done'))
+        flash('Отбой записан. Утром проверьте время в дневнике.', 'success')
+    except ServiceError as err:
+        flash(str(err), 'danger')
+    return redirect(url_for('sleep'))
+
+
+@app.post('/sleep/if-then')
+def sleep_if_then():
+    try:
+        sleep_service.add_plan(request.form.get('reason'))
+    except ServiceError as err:
+        flash(str(err), 'danger')
+    return redirect(url_for('if_then'))
+
+
+@app.post('/sleep/minimum')
+def sleep_minimum():
+    models.execute('UPDATE sleep_profile SET minimum_date=? WHERE id=1',
+                   ('' if request.form.get('reset') else models.today_str(),))
+    return redirect(url_for('dashboard', _anchor='routine-title'))
 
 
 @app.route("/sleep/screening", methods=["POST"])
@@ -829,6 +895,7 @@ def protection():
         markers=state["markers"],
         obs=state["obs"],
         obs_count=state["obs_count"],
+        signals=state['signals'],
     )
 
 
@@ -846,12 +913,15 @@ def protection_save():
         bool(request.form.get(f"obs_{i}"))
         for i in range(len(OBSESSIVENESS_QUESTIONS))
     ]
-    analysis_service.save_protection(
-        settings_values,
-        active_marker_ids=active_marker_ids,
-        obs_flags=obs_flags,
-    )
-    flash("Защитный контур сохранён.", "success")
+    try:
+        analysis_service.save_protection(
+            settings_values,
+            active_marker_ids=active_marker_ids,
+            obs_flags=obs_flags,
+        )
+        flash("Защитный контур сохранён.", "success")
+    except ServiceError as err:
+        flash(str(err), 'danger')
     return redirect(url_for("protection"))
 
 

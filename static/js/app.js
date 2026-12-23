@@ -209,8 +209,41 @@ document.addEventListener('submit', function (event) {
 
     function current() { return cards[index] || null; }
 
+    function stopAudio(card) {
+        card.querySelectorAll('audio').forEach(function (audio) {
+            audio.onended = null;
+            audio.pause();
+        });
+    }
+
+    function playSide(card, selector) {
+        stopAudio(card);
+        var clips = card.querySelectorAll(selector + ' audio');
+        function play(i) {
+            var clip = clips[i];
+            if (!clip || card !== current()) { return; }
+            clip.onended = function () {
+                clip.onended = null;
+                play(i + 1);
+            };
+            // Browsers may require the first play to come from the native controls.
+            clip.play().catch(function (error) {
+                if (error.name === 'NotSupportedError' && clip.onended) { clip.onended(); }
+            });
+        }
+        play(0);
+    }
+
+    session.addEventListener('play', function (event) {
+        if (!current()) { return; }
+        current().querySelectorAll('audio').forEach(function (clip) {
+            if (clip !== event.target) { clip.pause(); }
+        });
+    }, true);
+
     function reveal(card) {
         card.querySelector('.study-back').classList.remove('is-hidden');
+        playSide(card, '.study-back');
         card.querySelector('[data-reveal]').classList.add('is-hidden');
         var first = card.querySelector('[data-rate]');
         if (first) { first.focus(); }
@@ -223,6 +256,7 @@ document.addEventListener('submit', function (event) {
             return;
         }
         next.classList.remove('is-hidden');
+        playSide(next, '.anki-face-front');
         if (position) { position.textContent = String(index + 1); }
         if (stateLabel) { stateLabel.textContent = next.dataset.stateLabel || ''; }
         if (progress && total > 0) {
@@ -255,6 +289,7 @@ document.addEventListener('submit', function (event) {
           .then(function (data) {
               if (!data.ok) { throw new Error(data.error || 'Не удалось сохранить ответ.'); }
               if (data.interval) { showToast('Сохранено · повтор через ' + data.interval); }
+              stopAudio(card);
               card.remove();
               cards.splice(index, 1);
               show(current());
@@ -278,7 +313,7 @@ document.addEventListener('submit', function (event) {
     document.addEventListener('keydown', function (event) {
         var card = current();
         if (!card || busy) { return; }
-        if (event.target.matches('input, textarea, select') || event.metaKey || event.ctrlKey) { return; }
+        if (event.target.matches('input, textarea, select, audio') || event.metaKey || event.ctrlKey) { return; }
         if (event.key === ' ' || event.key === 'Enter') {
             if (card.querySelector('.study-back').classList.contains('is-hidden')) {
                 event.preventDefault();

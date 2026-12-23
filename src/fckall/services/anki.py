@@ -7,6 +7,7 @@ from fckall.core import anki
 from fckall.core import anki_core
 from fckall.core import card_presenter
 from fckall.core import anki_import
+from fckall.core import anki_media
 from fckall.core import models
 from fckall.services.errors import NotFoundError, ValidationError
 
@@ -187,7 +188,7 @@ def import_apkg_bytes(raw_bytes, filename):
     if not filename or not str(filename).strip():
         raise ValidationError("Колода не загружена: выберите файл .apkg, .colpkg или .anki2.")
     try:
-        parsed = anki_import.read(raw_bytes, filename)
+        parsed = anki_import.read(raw_bytes, filename, media_dir=anki_media.directory(models.DB_PATH))
     except anki_import.AnkiImportError as exc:
         raise ValidationError(f"Колода не загружена: {exc}") from exc
 
@@ -206,6 +207,10 @@ def import_apkg_bytes(raw_bytes, filename):
         "skipped": skipped,
         "first_deck": first_deck,
         "decks_count": len(parsed),
+        "media_count": sum(
+            bool(anki_media.TOKEN.search(card['question']) or anki_media.TOKEN.search(card['answer']))
+            for deck in parsed for card in deck['cards']
+        ),
     }
 
 

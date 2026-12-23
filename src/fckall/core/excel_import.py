@@ -91,7 +91,8 @@ def recovery_values(sleep, pulse, wellbeing):
 def import_marker(conn, row):
     conn.execute(
         "INSERT INTO recovery_markers (date, sleep_hours, resting_pulse, wellbeing) VALUES (?, ?, ?, ?) "
-        "ON CONFLICT(date) DO UPDATE SET sleep_hours=excluded.sleep_hours, "
+        "ON CONFLICT(date) DO UPDATE SET sleep_hours=CASE WHEN EXISTS "
+        "(SELECT 1 FROM sleep_diary WHERE wake_date=excluded.date) THEN sleep_hours ELSE excluded.sleep_hours END, "
         "resting_pulse=excluded.resting_pulse, wellbeing=excluded.wellbeing",
         (iso_day(row[0]), *recovery_values(*row[1:])),
     )

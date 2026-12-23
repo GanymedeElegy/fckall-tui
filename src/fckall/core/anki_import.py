@@ -6,7 +6,7 @@
 * ``collection.anki2`` — база схемы 11 (её понимают все версии Anki);
 * ``collection.anki21`` — база схемы 11 из Anki 2.1 (тот же SQLite);
 * ``collection.anki21b`` — база схемы 18, сжатая zstd (Anki 2.1.50+);
-* ``media`` — JSON с картинками и звуками.
+* ``media`` — список картинок и звуков (JSON или protobuf).
 
 База коллекции содержит таблицы ``col`` (в ней JSON колод и типов заметок),
 ``notes`` (тексты через разделитель ``\\x1f``) и ``cards`` (состояние
@@ -14,7 +14,7 @@
 
 Модуль ничего не пишет в базу приложения: он возвращает разобранные
 колоды и карточки, а сохранением занимается вызывающий код.
-Медиафайлы не импортируются: колода переносится текстом.
+При наличии media_dir сохраняет вложения локально.
 """
 
 import html
@@ -27,7 +27,7 @@ import tempfile
 import zipfile
 from datetime import datetime, timedelta
 
-from fckall.core import anki
+from fckall.core import anki, anki_media
 
 ZIP_MAGIC = b"PK\x03\x04"
 SQLITE_MAGIC = b"SQLite format 3\x00"
@@ -40,8 +40,9 @@ ALLOWED_EXTENSIONS = (".apkg", ".colpkg", ".anki2", ".anki21")
 
 FIELD_SEPARATOR = "\x1f"
 CLOZE = re.compile(r"\{\{c\d+::(.*?)(?:::(.*?))?\}\}", re.S)
-SOUND = re.compile(r"\[sound:[^\]]*\]")
-IMAGE = re.compile(r"<img[^>]*>", re.I)
+SOUND = re.compile(r"\[sound:([^\]]*)\]", re.I)
+IMAGE = re.compile(r"<img\b[^>]*>", re.I)
+SRC = re.compile(r'''\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''', re.I)
 BLOCK_TAG = re.compile(r"</?(?:div|p|br|li|tr|h[1-6])\b[^>]*>", re.I)
 TAG = re.compile(r"<[^>]+>")
 
@@ -53,11 +54,22 @@ class AnkiImportError(Exception):
 # ---------------------------------------------------------------------------
 # Текст заметки
 # ---------------------------------------------------------------------------
-def to_text(value):
+def to_text(value, media=None):
     """HTML из поля заметки → читаемый текст (без разметки и медиа-вставок)."""
     text = value or ""
-    text = SOUND.sub("[звук]", text)
-    text = IMAGE.sub("[изображение]", text)
+    def image(match):
+        src = SRC.search(match.group())
+        if media and src:
+            name = next((s for s in src.groups() if s), '')
+            return media.resolve(html.unescape(name), 'image') or '[изображение]'
+        return '[изображение]'
+
+    def sound(match):
+        name = html.unescape(match.group(1))
+        return (media and media.resolve(name, 'audio')) or '[звук]'
+
+    text = IMAGE.sub(image, text)
+    text = SOUND.sub(sound, text)
     text = BLOCK_TAG.sub("\n", text)
     text = TAG.sub("", text)
     text = html.unescape(text)
@@ -71,17 +83,17 @@ def is_cloze(fields):
     return bool(CLOZE.search(fields[0] if fields else ""))
 
 
-def cloze_sides(value):
+def cloze_sides(value, media=None):
     """Две стороны заметки-пропуска: вопрос с [...] и ответ с ответами."""
     question = CLOZE.sub(lambda m: "[…]" if not m.group(2) else f"[{m.group(2)}]", value)
     answer = CLOZE.sub(lambda m: m.group(1), value)
-    return to_text(question), to_text(answer)
+    return to_text(question, media), to_text(answer, media)
 
 
 # ---------------------------------------------------------------------------
 # Разбор файла
 # ---------------------------------------------------------------------------
-def read(data, filename="", moment=None):
+def read(data, filename="", moment=None, media_dir=None):
     """Разбирает файл колоды.
 
     Возвращает список колод: ``[{'name', 'cards', 'notes'}, …]``, где
@@ -97,7 +109,7 @@ def read(data, filename="", moment=None):
         raise AnkiImportError("Файл пустой.")
 
     if data[:4] == ZIP_MAGIC:
-        return _read_archive(data, moment)
+        return _read_archive(data, moment, media_dir)
     if data[:16] == SQLITE_MAGIC:
         return _read_collection(data, moment)
     if data[:4] == ZSTD_MAGIC:
@@ -108,15 +120,15 @@ def read(data, filename="", moment=None):
     raise AnkiImportError("Это не файл Anki: ожидается .apkg, .colpkg или .anki2.")
 
 
-def _read_archive(data, moment):
+def _read_archive(data, moment, media_dir):
     """ZIP-архив: разбираем все найденные базы и берём самую полную."""
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
         raise AnkiImportError("Архив повреждён: не удалось прочитать .apkg.")
-    warnings = []
     with archive:
         names = set(archive.namelist())
+        media = anki_media.PackageMedia(archive, media_dir) if media_dir and 'media' in names else None
         if not any(name in names for name in COLLECTION_FILES):
             raise AnkiImportError(
                 "В архиве нет базы коллекции Anki (collection.anki2)."
@@ -133,11 +145,11 @@ def _read_archive(data, moment):
                     unsupported = True
                     continue
             try:
-                decks = _read_collection(blob, moment)
+                decks = _read_collection(blob, moment, media)
             except AnkiImportError:
                 continue
             size = sum(len(deck["cards"]) for deck in decks)
-            if best is None or size > best[0]:
+            if best is None or size > best[0] or (size == best[0] and name.endswith('b')):
                 best = (size, decks)
         if best is None or best[0] == 0:
             if unsupported:
@@ -147,11 +159,9 @@ def _read_archive(data, moment):
                     "или установите модуль zstandard."
                 )
             raise AnkiImportError("В архиве не нашлось карточек: колода пустая.")
-        if "media" in names:
-            warnings.append("Медиафайлы (картинки и звук) не переносятся: только текст.")
         decks = best[1]
         for deck in decks:
-            deck["warning"] = " ".join(warnings)
+            deck["warning"] = ''
         return decks
 
 
@@ -167,7 +177,7 @@ def _decompress(blob):
         return None
 
 
-def _read_collection(blob, moment):
+def _read_collection(blob, moment, media=None):
     """Читает базу коллекции из памяти через временный файл."""
     with tempfile.TemporaryDirectory() as directory:
         path = os.path.join(directory, "collection.db")
@@ -176,7 +186,7 @@ def _read_collection(blob, moment):
         connection = sqlite3.connect(path)
         connection.row_factory = sqlite3.Row
         try:
-            return _parse(connection, moment)
+            return _parse(connection, moment, media)
         except sqlite3.DatabaseError:
             raise AnkiImportError("База внутри файла повреждена или это не Anki.")
         finally:
@@ -195,7 +205,7 @@ def _columns(connection, table):
         return set()
 
 
-def _parse(connection, moment):
+def _parse(connection, moment, media=None):
     tables = _tables(connection)
     if not {"notes", "cards"} <= tables:
         raise AnkiImportError("В базе нет таблиц notes и cards: это не коллекция Anki.")
@@ -211,7 +221,7 @@ def _parse(connection, moment):
         note = notes.get(card["nid"])
         if note is None:
             continue
-        front, back = _sides(note, card["ord"], note_types.get(note["mid"]))
+        front, back = _sides(note, card["ord"], note_types.get(note["mid"]), media)
         if not front:
             continue
         record = _card_record(card, note, front, back, created, moment)
@@ -361,11 +371,13 @@ def _cards(connection, tables):
     return cards
 
 
-def _sides(note, order, field_names):
+def _sides(note, order, field_names, media=None):
     """Вопрос и ответ карточки по полям заметки."""
     fields = note["flds"]
     if is_cloze(fields):
-        return cloze_sides(fields[0])
+        front, back = cloze_sides(fields[0], media)
+        extras = [to_text(value, media) for value in fields[1:]]
+        return front, '\n'.join(filter(None, [back, *extras]))
     names = list(field_names or [])
     names += [""] * (len(fields) - len(names))
     pairs = list(zip(names, fields))
@@ -373,10 +385,10 @@ def _sides(note, order, field_names):
         # Обратная карточка типа «Basic (and reversed)»: стороны меняются,
         # но подпись остаётся у своего поля.
         pairs = [pairs[1]] + [pairs[0]] + pairs[2:]
-    front = to_text(pairs[0][1])
+    front = to_text(pairs[0][1], media)
     parts = []
     for title, value in pairs[1:]:
-        text = to_text(value)
+        text = to_text(value, media)
         if not text:
             continue
         parts.append(f"{title}: {text}" if title else text)

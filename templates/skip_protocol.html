@@ -26,6 +26,7 @@
                 <select class="form-select" name="reason">
                     {% for r in skip_reasons %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
                 </select>
+                {% if recent_sleep is not none %}<p data-sleep-skip hidden>За последние три дня: в среднем {{ recent_sleep }} ч сна ({{ sleep_count }} ноч.). Оценка недосыпа за неделю — {{ sleep_week.debt }} ч. Проверьте <a href="{{ url_for('sleep') }}">режим</a> и попробуйте минимум привычки.</p>{% endif %}
             </div>
         </div>
         <button class="btn btn-primary" type="submit">Зафиксировать</button>

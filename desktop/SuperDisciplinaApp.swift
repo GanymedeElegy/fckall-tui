@@ -471,6 +471,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         window.contentView = contentView
 
         let config = WKWebViewConfiguration()
+        config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         if #available(macOS 11.0, *) {
